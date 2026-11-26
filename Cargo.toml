@@ -1,0 +1,29 @@
+[package]
+name = "ai-kullanim-takip"
+version = "0.2.0"
+edition = "2024"
+description = "Claude, ChatGPT ve Google AI aboneliklerinin saatlik/haftalık limitlerini gösteren Windows masaüstü widget'ı"
+repository = "https://github.com/hollmmes/ai-kullanim-takip"
+license = "MIT"
+readme = "README.md"
+keywords = ["claude", "chatgpt", "codex", "usage", "widget"]
+categories = ["gui"]
+
+[dependencies]
+arboard = "3.7.0"
+base64 = "0.23.1"
+chrono = "0.4.45"
+dirs = "7.0.0"
+eframe = { version = "0.35.0", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+env_logger = "0.11.12"
+raw-window-handle = "0.6"
+ring = "0.17"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+ureq = { version = "2", features = ["json"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Graphics_Dwm"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,162 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Claude,
+    Codex,
+    Google,
+}
+
+impl Provider {
+    pub fn label(self) -> &'static str {
+        match self {
+            Provider::Claude => "Claude",
+            Provider::Codex => "ChatGPT / Codex",
+            Provider::Google => "Google (Antigravity)",
+        }
+    }
+    pub fn all() -> [Provider; 3] {
+        [Provider::Claude, Provider::Codex, Provider::Google]
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Source {
+    /// The CLI's default login location (~/.claude, ~/.codex, Credential Manager).
+    Default,
+    /// A separate config folder (CLAUDE_CONFIG_DIR / CODEX_HOME) – one per account.
+    Dir { path: String },
+    /// A pasted access token.
+    Token { token: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Account {
+    pub id: String,
+    pub name: String,
+    pub provider: Provider,
+    pub source: Source,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Settings {
+    #[serde(default = "default_refresh")]
+    pub refresh_secs: u64,
+    #[serde(default = "yes")]
+    pub always_on_top: bool,
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default)]
+    pub pos: Option<[f32; 2]>,
+    #[serde(default = "default_width")]
+    pub width: f32,
+    #[serde(default = "default_alert")]
+    pub alert_pct: f64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            refresh_secs: default_refresh(),
+            always_on_top: true,
+            opacity: default_opacity(),
+            compact: false,
+            pos: None,
+            width: default_width(),
+            alert_pct: default_alert(),
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+fn default_refresh() -> u64 {
+    180
+}
+fn default_opacity() -> f32 {
+    0.88
+}
+fn default_width() -> f32 {
+    300.0
+}
+fn default_alert() -> f64 {
+    80.0
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Config {
+    pub accounts: Vec<Account>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+pub fn app_dir() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("AiUsageWidget")
+}
+
+fn config_path() -> PathBuf {
+    app_dir().join("config.json")
+}
+
+pub fn new_id() -> String {
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("a{:x}", n)
+}
+
+impl Config {
+    pub fn load() -> Config {
+        if let Ok(s) = std::fs::read_to_string(config_path()) {
+            // Editors (and PowerShell) like to add a UTF-8 BOM.
+            if let Ok(c) = serde_json::from_str::<Config>(s.trim_start_matches('\u{feff}')) {
+                return c;
+            }
+            // Never silently overwrite a config we couldn't read: keep a copy.
+            let _ = std::fs::copy(config_path(), config_path().with_extension("bad.json"));
+        }
+        // First run: add the default CLI logins.
+        let c = Config {
+            accounts: vec![
+                Account {
+                    id: new_id() + "c",
+                    name: "Claude".into(),
+                    provider: Provider::Claude,
+                    source: Source::Default,
+                    enabled: true,
+                },
+                Account {
+                    id: new_id() + "o",
+                    name: "ChatGPT".into(),
+                    provider: Provider::Codex,
+                    source: Source::Default,
+                    enabled: true,
+                },
+            ],
+            settings: Settings::default(),
+        };
+        c.save();
+        c
+    }
+
+    pub fn save(&self) {
+        let _ = std::fs::create_dir_all(app_dir());
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let tmp = config_path().with_extension("json.tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(&tmp, config_path());
+            }
+        }
+    }
+}
