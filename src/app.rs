@@ -60,6 +60,8 @@ pub struct WidgetApp {
     demo: bool,
     /// `--shot file.png`: (path, start time, screenshot requested)
     shot: Option<(std::path::PathBuf, Instant, bool)>,
+    /// `--demo --desktop`: widget drawn on a sample desktop (README images).
+    scene: Option<demo::Scene>,
 }
 
 #[derive(Clone)]
@@ -215,6 +217,7 @@ impl WidgetApp {
             visible: true,
             demo,
             shot,
+            scene: (demo && args.iter().any(|a| a == "--desktop")).then(|| demo::Scene::new(&cc.egui_ctx)),
         };
         // `--settings [hesaplar|gorunum|hakkinda]` opens the settings page right away.
         if let Some(i) = args.iter().position(|a| a == "--settings") {
@@ -295,6 +298,67 @@ impl WidgetApp {
         if let Some(t) = &mut self.tray {
             t.update(max, alert, &tip);
         }
+    }
+
+    /// Sample desktop: wallpaper, taskbar with clock and tray ring, and the widget in the
+    /// top-right corner on frosted glass (blurred wallpaper + tint).
+    fn desktop_ui(&mut self, ui: &mut egui::Ui) {
+        use egui::epaint::RectShape;
+        let Some(sc) = &self.scene else { return };
+        let (wall, blur, ring) = (sc.wall.id(), sc.blur.id(), sc.ring.id());
+        let full = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(demo::SCENE_W as f32, demo::SCENE_H as f32));
+        let uv = |r: egui::Rect| {
+            egui::Rect::from_min_max(
+                egui::pos2(r.min.x / full.width(), r.min.y / full.height()),
+                egui::pos2(r.max.x / full.width(), r.max.y / full.height()),
+            )
+        };
+        let one = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+        let p = ui.painter().clone();
+        p.image(wall, full, one, Color32::WHITE);
+
+        // Taskbar (frosted too).
+        let tb = egui::Rect::from_min_max(egui::pos2(0.0, full.bottom() - 48.0), full.max);
+        p.add(RectShape::filled(tb, 0, Color32::WHITE).with_texture(blur, uv(tb)));
+        p.rect_filled(tb, 0, Color32::from_rgba_unmultiplied(18, 18, 26, 175));
+        p.hline(tb.x_range(), tb.top(), Stroke::new(1.0, Color32::from_white_alpha(22)));
+        let icons = [
+            Color32::from_rgb(90, 140, 240),
+            Color32::from_rgb(240, 180, 70),
+            Color32::from_rgb(70, 190, 140),
+            Color32::from_rgb(220, 95, 110),
+            Color32::from_rgb(150, 110, 230),
+            Color32::from_rgb(200, 200, 210),
+        ];
+        let start = full.center().x - (icons.len() as f32 * 40.0) / 2.0;
+        for (i, c) in icons.iter().enumerate() {
+            let r = egui::Rect::from_center_size(egui::pos2(start + 20.0 + i as f32 * 40.0, tb.center().y), egui::vec2(26.0, 26.0));
+            p.rect_filled(r, 6, *c);
+        }
+        let now = Local::now();
+        p.text(egui::pos2(tb.right() - 16.0, tb.center().y - 8.0), egui::Align2::RIGHT_CENTER, now.format("%H:%M").to_string(), egui::FontId::proportional(12.0), TEXT);
+        p.text(egui::pos2(tb.right() - 16.0, tb.center().y + 8.0), egui::Align2::RIGHT_CENTER, now.format("%d.%m.%Y").to_string(), egui::FontId::proportional(12.0), TEXT);
+        let rr = egui::Rect::from_center_size(egui::pos2(tb.right() - 104.0, tb.center().y), egui::vec2(20.0, 20.0));
+        p.image(ring, rr, one, Color32::WHITE);
+        p.text(egui::pos2(tb.right() - 132.0, tb.center().y), egui::Align2::CENTER_CENTER, "⌃", egui::FontId::proportional(13.0), DIM);
+
+        // The widget.
+        let w = 340.0;
+        let min = egui::pos2(full.right() - w - 28.0, 28.0);
+        let bg = p.add(egui::Shape::Noop);
+        let inner = egui::Rect::from_min_size(min + egui::vec2(14.0, 12.0), egui::vec2(w - 28.0, 1000.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)));
+        child.set_width(w - 28.0);
+        self.accounts_view(&mut child);
+        let wr = egui::Rect::from_min_max(min, egui::pos2(min.x + w, child.min_rect().bottom() + 12.0));
+        p.set(
+            bg,
+            egui::Shape::Vec(vec![
+                RectShape::filled(wr, 10, Color32::WHITE).with_texture(blur, uv(wr)).into(),
+                RectShape::filled(wr, 10, Color32::from_rgba_unmultiplied(16, 16, 22, 150)).into(),
+                RectShape::stroke(wr, 10, Stroke::new(1.0, Color32::from_white_alpha(30)), egui::StrokeKind::Inside).into(),
+            ]),
+        );
     }
 
     /// `--shot`: capture the window once it has settled, save it and quit.
@@ -1482,6 +1546,10 @@ impl eframe::App for WidgetApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.handle_shot(&ctx);
+        if self.scene.is_some() {
+            self.desktop_ui(ui);
+            return;
+        }
         let settings = self.cfg.lock().unwrap().settings.clone();
         let editing = self.draft.is_some();
         let width = if editing {

@@ -62,6 +62,9 @@ fn main() -> eframe::Result<()> {
         .with_transparent(true)
         .with_resizable(false)
         .with_taskbar(s.taskbar && !demo);
+    if demo && has("--desktop") {
+        vp = vp.with_inner_size([demo::SCENE_W as f32, demo::SCENE_H as f32]).with_position([20.0, 20.0]);
+    }
     if s.always_on_top && !demo {
         vp = vp.with_always_on_top();
     }

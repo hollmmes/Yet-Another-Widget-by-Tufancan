@@ -10,6 +10,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
+<img src="docs/images/desktop-en.png" width="760" alt="Виджет и значок в трее на рабочем столе">
+
 <img src="docs/images/widget-en.png" width="340" alt="Виджет"> &nbsp; <img src="docs/images/detailed-en.png" width="260" alt="Подробный вид">
 
 </div>

@@ -11,6 +11,8 @@
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 ![Rust](https://img.shields.io/badge/Rust-açık%20kaynak-orange)
 
+<img src="docs/images/desktop-tr.png" width="760" alt="Masaüstünde widget ve tepsi simgesi">
+
 <img src="docs/images/widget-tr.png" width="340" alt="Widget"> &nbsp; <img src="docs/images/detailed-tr.png" width="260" alt="Ayrıntılı görünüm">
 
 </div>

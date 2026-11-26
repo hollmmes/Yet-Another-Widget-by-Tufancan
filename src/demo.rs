@@ -72,6 +72,114 @@ pub fn states() -> HashMap<String, AccState> {
         .collect()
 }
 
+// ------------------------------------------------------------------ sample desktop scene
+
+pub const SCENE_W: usize = 1280;
+pub const SCENE_H: usize = 720;
+
+/// Textures for `--desktop`: a procedural sunset wallpaper, its blurred copy (what the
+/// frosted glass shows) and the tray ring.
+pub struct Scene {
+    pub wall: eframe::egui::TextureHandle,
+    pub blur: eframe::egui::TextureHandle,
+    pub ring: eframe::egui::TextureHandle,
+}
+
+impl Scene {
+    pub fn new(ctx: &eframe::egui::Context) -> Scene {
+        use eframe::egui::{ColorImage, TextureOptions};
+        let wall = wallpaper(SCENE_W, SCENE_H);
+        let blurred = blur(&wall, SCENE_W, SCENE_H, 22);
+        let to_img = |px: &[[f32; 3]]| {
+            let bytes: Vec<u8> = px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect();
+            ColorImage::from_rgba_unmultiplied([SCENE_W, SCENE_H], &bytes)
+        };
+        let ring = crate::tray::ring_rgba(48, Some(92.0), 80.0);
+        Scene {
+            wall: ctx.load_texture("wall", to_img(&wall), TextureOptions::LINEAR),
+            blur: ctx.load_texture("blur", to_img(&blurred), TextureOptions::LINEAR),
+            ring: ctx.load_texture("ring", ColorImage::from_rgba_unmultiplied([48, 48], &ring), TextureOptions::LINEAR),
+        }
+    }
+}
+
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// Sunset sky with a sun and three mountain ridges.
+fn wallpaper(w: usize, h: usize) -> Vec<[f32; 3]> {
+    let (wf, hf) = (w as f32, h as f32);
+    let ridge = |x: f32, base: f32, amp: f32, seed: f32| {
+        base - amp * (0.55 * (x * 0.0047 + seed).sin() + 0.3 * (x * 0.0113 + seed * 2.1).sin() + 0.15 * (x * 0.031 + seed * 3.7).sin())
+    };
+    let layers = [
+        (0.60 * hf, 60.0, 1.3, [150.0, 92.0, 140.0]),
+        (0.71 * hf, 70.0, 4.1, [92.0, 58.0, 112.0]),
+        (0.83 * hf, 55.0, 7.9, [40.0, 30.0, 66.0]),
+    ];
+    let (sx, sy) = (0.30 * wf, 0.56 * hf);
+    let mut px = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let (xf, yf) = (x as f32, y as f32);
+            let t = yf / hf;
+            let mut c = if t < 0.45 {
+                lerp3([22.0, 30.0, 78.0], [128.0, 76.0, 146.0], t / 0.45)
+            } else {
+                lerp3([128.0, 76.0, 146.0], [250.0, 160.0, 105.0], (t - 0.45) / 0.18)
+            };
+            let d = ((xf - sx).powi(2) + (yf - sy).powi(2)).sqrt();
+            let glow = (-(d * d) / (2.0 * 110.0 * 110.0)).exp() * 0.75;
+            c = lerp3(c, [255.0, 205.0, 150.0], glow);
+            if d < 48.0 {
+                c = lerp3(c, [255.0, 232.0, 190.0], ((48.0 - d) / 2.0).clamp(0.0, 1.0));
+            }
+            for (base, amp, seed, col) in layers {
+                let r = ridge(xf, base, amp, seed);
+                if yf > r {
+                    let shade = ((yf - r) / 260.0).clamp(0.0, 1.0);
+                    c = lerp3(col, [col[0] * 0.55, col[1] * 0.55, col[2] * 0.6], shade);
+                }
+            }
+            px.push(c);
+        }
+    }
+    px
+}
+
+/// Three box-blur passes ≈ gaussian.
+fn blur(src: &[[f32; 3]], w: usize, h: usize, r: usize) -> Vec<[f32; 3]> {
+    let mut a = src.to_vec();
+    let mut b = vec![[0.0f32; 3]; w * h];
+    for _ in 0..3 {
+        for (horizontal, len, lines) in [(true, w, h), (false, h, w)] {
+            for line in 0..lines {
+                let idx = |i: usize| if horizontal { line * w + i } else { i * w + line };
+                let mut acc = [0.0f32; 3];
+                let n = (2 * r + 1) as f32;
+                for i in 0..=2 * r {
+                    let p = a[idx(i.saturating_sub(r).min(len - 1))];
+                    for k in 0..3 {
+                        acc[k] += p[k];
+                    }
+                }
+                for i in 0..len {
+                    b[idx(i)] = [acc[0] / n, acc[1] / n, acc[2] / n];
+                    let add = a[idx((i + r + 1).min(len - 1))];
+                    let sub = a[idx(i.saturating_sub(r))];
+                    for k in 0..3 {
+                        acc[k] += add[k] - sub[k];
+                    }
+                }
+            }
+            std::mem::swap(&mut a, &mut b);
+        }
+    }
+    a
+}
+
 /// Composites the (premultiplied) window capture over a soft gradient so the frosted panel
 /// reads like it does on a desktop; pixels outside the rounded panel stay transparent.
 pub fn save_png(img: &eframe::egui::ColorImage, path: &std::path::Path) -> Result<(), String> {
