@@ -1,5 +1,7 @@
 use crate::config::{app_dir, new_id, Account, Config, Provider, Source};
+use crate::i18n::{t as tr, tf};
 use crate::login;
+use crate::{demo, instance, tray};
 use crate::update;
 use crate::providers::{self, Usage};
 use chrono::{DateTime, Local, Utc};
@@ -52,6 +54,12 @@ pub struct WidgetApp {
     last_pos: Option<egui::Pos2>,
     pos_changed: Option<Instant>,
     upd: Arc<Mutex<Upd>>,
+    tray: Option<tray::Tray>,
+    tray_rx: Receiver<tray::Msg>,
+    visible: bool,
+    demo: bool,
+    /// `--shot file.png`: (path, start time, screenshot requested)
+    shot: Option<(std::path::PathBuf, Instant, bool)>,
 }
 
 #[derive(Clone)]
@@ -96,15 +104,16 @@ fn fmt_reset(t: Option<DateTime<Utc>>) -> String {
     let Some(t) = t else { return String::new() };
     let secs = (t - Utc::now()).num_seconds();
     if secs <= 0 {
-        return "sıfırlandı".into();
+        return tr("reset_done").into();
     }
     let (d, h, m) = (secs / 86400, (secs % 86400) / 3600, (secs % 3600) / 60);
+    let (ud, uh, um) = (tr("u_d"), tr("u_h"), tr("u_m"));
     if d > 0 {
-        format!("{d}g {h}sa")
+        format!("{d}{ud} {h}{uh}")
     } else if h > 0 {
-        format!("{h}sa {m}dk")
+        format!("{h}{uh} {m}{um}")
     } else {
-        format!("{}dk", m.max(1))
+        format!("{}{um}", m.max(1))
     }
 }
 
@@ -116,19 +125,18 @@ fn effective_used(w: &providers::Window) -> f64 {
 }
 
 fn is_weekly(w: &providers::Window) -> bool {
-    w.label.starts_with("Haftalık")
+    w.is_weekly()
 }
 
 /// (session window, main weekly window)
 fn split_windows(u: &Usage) -> (Option<&providers::Window>, Option<&providers::Window>) {
     let session = u.windows.iter().find(|w| !is_weekly(w));
-    let weekly = u.windows.iter().find(|w| w.label == "Haftalık").or(u.windows.iter().find(|w| is_weekly(w)));
+    let weekly = u.windows.iter().find(|w| w.kind == providers::Kind::Weekly).or(u.windows.iter().find(|w| is_weekly(w)));
     (session.or(weekly), if session.is_some() { weekly } else { None })
 }
 
 fn is_auth_err(e: &str) -> bool {
-    let l = e.to_lowercase();
-    l.contains("giriş") || l.contains("login") || l.contains("oturum")
+    providers::is_auth_err(e)
 }
 
 fn can_login(_p: Provider) -> bool {
@@ -145,16 +153,37 @@ impl WidgetApp {
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(36);
         cc.egui_ctx.set_global_style(style);
 
-        std::thread::spawn(fix_autostart_path);
-        let config = Config::load();
-        apply_glass(cc, config.settings.opacity);
+        let args: Vec<String> = std::env::args().collect();
+        let demo = args.iter().any(|a| a == "--demo");
+        let mut config = if demo { demo::config(args.iter().any(|a| a == "--detailed")) } else { Config::load() };
+        if demo {
+            config.settings.lang = crate::i18n::current_code().into();
+        }
+        if !demo {
+            std::thread::spawn(fix_autostart_path);
+            apply_glass(cc, config.settings.opacity);
+        }
         let hwnd = hwnd_of(cc);
+        let want_tray = config.settings.tray && !demo;
         let cfg = Arc::new(Mutex::new(config));
-        let states: States = Arc::default();
+        let states: States = Arc::new(Mutex::new(if demo { demo::states() } else { HashMap::new() }));
         let (tx, rx) = mpsc::channel::<()>();
-        spawn_worker(cc.egui_ctx.clone(), cfg.clone(), states.clone(), rx);
+        if !demo {
+            spawn_worker(cc.egui_ctx.clone(), cfg.clone(), states.clone(), rx);
+        }
+        let (tray_tx, tray_rx) = mpsc::channel();
+        tray::init(tray_tx, cc.egui_ctx.clone());
+        if !demo {
+            instance::listen(|| tray::send(tray::Msg::Show));
+        }
+        let tray = if want_tray { tray::Tray::new() } else { None };
+        let shot = args
+            .iter()
+            .position(|a| a == "--shot")
+            .and_then(|i| args.get(i + 1))
+            .map(|p| (std::path::PathBuf::from(p), Instant::now(), false));
         let upd = Arc::new(Mutex::new(Upd::Idle));
-        {
+        if !demo {
             // Check for updates shortly after start, then every 6 hours.
             let (upd, ctx) = (upd.clone(), cc.egui_ctx.clone());
             std::thread::spawn(move || loop {
@@ -181,9 +210,13 @@ impl WidgetApp {
             last_size: egui::Vec2::ZERO,
             last_pos: None,
             pos_changed: None,
+            tray,
+            tray_rx,
+            visible: true,
+            demo,
+            shot,
         };
         // `--settings [hesaplar|gorunum|hakkinda]` opens the settings page right away.
-        let args: Vec<String> = std::env::args().collect();
         if let Some(i) = args.iter().position(|a| a == "--settings") {
             app.toggle_settings();
             app.tab = match args.get(i + 1).map(String::as_str) {
@@ -197,6 +230,93 @@ impl WidgetApp {
 
     fn refresh(&self) {
         let _ = self.tx.send(());
+    }
+
+    // ---------------------------------------------------------------- tray / window
+
+    fn set_visible(&mut self, ctx: &egui::Context, v: bool) {
+        self.visible = v;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(v));
+        if v {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+    }
+
+    /// With a tray icon: hide to the tray. Otherwise: minimize to the taskbar button.
+    fn minimize(&mut self, ctx: &egui::Context) {
+        if self.tray.is_some() {
+            self.set_visible(ctx, false);
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+    }
+
+    fn handle_tray(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.tray_rx.try_recv() {
+            match m {
+                tray::Msg::Toggle => {
+                    let v = !self.visible;
+                    self.set_visible(ctx, v);
+                }
+                tray::Msg::Show => self.set_visible(ctx, true),
+                tray::Msg::Refresh => self.refresh(),
+                tray::Msg::Settings => {
+                    self.set_visible(ctx, true);
+                    if self.draft.is_none() {
+                        self.toggle_settings();
+                    }
+                }
+                tray::Msg::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            }
+        }
+        if self.tray.is_none() {
+            return;
+        }
+        // Ring = busiest account's 5-hour usage; tooltip = one line per account.
+        let (max, alert, tip) = {
+            let cfg = self.cfg.lock().unwrap();
+            let states = self.states.lock().unwrap();
+            let mut max: Option<f64> = None;
+            let mut lines = vec![tr("app_name").to_string()];
+            for a in cfg.accounts.iter().filter(|a| a.enabled) {
+                let Some(u) = states.get(&a.id).and_then(|s| s.usage.as_ref()) else { continue };
+                let (sess, wk) = split_windows(u);
+                let Some(sess) = sess else { continue };
+                let v = effective_used(sess);
+                max = Some(max.map_or(v, |m| m.max(v)));
+                let week = wk
+                    .map(|w| format!(" · {}", tf("left_pct", format!("{:.0}", 100.0 - effective_used(w)))))
+                    .unwrap_or_default();
+                lines.push(format!("{} {v:.0}%{week}", a.name));
+            }
+            (max, cfg.settings.alert_pct, lines.join("\n"))
+        };
+        if let Some(t) = &mut self.tray {
+            t.update(max, alert, &tip);
+        }
+    }
+
+    /// `--shot`: capture the window once it has settled, save it and quit.
+    fn handle_shot(&mut self, ctx: &egui::Context) {
+        let Some((path, start, requested)) = &mut self.shot else { return };
+        if !*requested && start.elapsed() > Duration::from_millis(1500) {
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()));
+            *requested = true;
+        }
+        let img = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(img) = img {
+            if let Err(e) = demo::save_png(&img, path) {
+                eprintln!("screenshot failed: {e}");
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
     }
 
     // ---------------------------------------------------------------- login
@@ -239,10 +359,10 @@ impl WidgetApp {
                         apply_login(&mut d.accounts, o.provider, o.target.as_deref(), &dir, &email);
                     }
                     drop(c);
-                    self.toast = Some((format!("{email} bağlandı"), false, Instant::now()));
+                    self.toast = Some((tf("connected", &email), false, Instant::now()));
                     self.refresh();
                 }
-                Err(e) if e.contains("iptal") => {}
+                Err(e) if e == login::CANCELLED => {}
                 Err(e) => self.toast = Some((e, true, Instant::now())),
             }
         }
@@ -251,8 +371,8 @@ impl WidgetApp {
     fn login_pill(&mut self, ui: &mut egui::Ui, provider: Provider, target: Option<String>) {
         let waiting = self.pending.as_ref().is_some_and(|p| p.target == target && p.provider == provider);
         if waiting {
-            ui.add(egui::Spinner::new().size(11.0)).on_hover_text("Tarayıcıda giriş bekleniyor");
-        } else if ui.add(pill("Giriş yap")).on_hover_text("Tarayıcıda hesabına giriş yap").clicked() {
+            ui.add(egui::Spinner::new().size(11.0)).on_hover_text(tr("waiting_browser"));
+        } else if ui.add(pill(tr("sign_in"))).on_hover_text(tr("sign_in_tip")).clicked() {
             self.start_login(ui.ctx(), provider, target);
         }
     }
@@ -264,10 +384,10 @@ impl WidgetApp {
         let state = self.upd.lock().unwrap().clone();
         match state {
             Upd::Available(rel) => {
-                let b = egui::Button::new(RichText::new(format!("⬆ v{} güncelle", rel.version)).size(11.0).color(Color32::WHITE))
+                let b = egui::Button::new(RichText::new(tf("update_btn", &rel.version)).size(11.0).color(Color32::WHITE))
                     .fill(Color32::from_rgba_unmultiplied(40, 200, 150, 90))
                     .corner_radius(8);
-                if ui.add(b).on_hover_text("Yeni sürümü indir, doğrula ve yeniden başlat").clicked() {
+                if ui.add(b).on_hover_text(tr("update_tip")).clicked() {
                     *self.upd.lock().unwrap() = Upd::Installing;
                     let (upd, ctx) = (self.upd.clone(), ui.ctx().clone());
                     std::thread::spawn(move || match update::install(&rel) {
@@ -281,11 +401,11 @@ impl WidgetApp {
             }
             Upd::Installing => {
                 ui.add(egui::Spinner::new().size(10.0));
-                ui.label(RichText::new("güncelleniyor…").size(10.5).color(DIM));
+                ui.label(RichText::new(tr("updating")).size(10.5).color(DIM));
             }
             // A failed background *check* stays quiet (shown in settings); a failed *install* is shown.
             Upd::InstallFailed(e) => {
-                if ui.add(pill("⚠ güncelleme")).on_hover_text(format!("{e}\nTekrar denemek için tıkla")).clicked() {
+                if ui.add(pill(tr("update_failed"))).on_hover_text(format!("{e}\n{}", tr("retry_tip"))).clicked() {
                     let (upd, ctx) = (self.upd.clone(), ui.ctx().clone());
                     std::thread::spawn(move || check_update(&upd, &ctx));
                 }
@@ -301,56 +421,61 @@ impl WidgetApp {
         ui.horizontal(|ui| {
             ui.set_height(16.0);
             if editing {
-                ui.label(RichText::new("Ayarlar").size(13.0).color(TEXT));
+                ui.label(RichText::new(tr("settings")).size(13.0).color(TEXT));
             }
             self.update_badge(ui);
             if !(hovered || editing) {
                 return;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_btn(ui, "✖", "Kapat").clicked() {
+                if icon_btn(ui, "✖", tr("close")).clicked() {
                     if editing {
                         self.draft = None;
                     } else {
                         ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                     }
                 }
-                if icon_btn(ui, "⚙", "Ayarlar").clicked() {
+                if !editing && (self.tray.is_some() || self.cfg.lock().unwrap().settings.taskbar)
+                    && icon_btn(ui, "—", tr("minimize")).clicked()
+                {
+                    self.minimize(ui.ctx());
+                }
+                if icon_btn(ui, "⚙", tr("settings")).clicked() {
                     self.toggle_settings();
                 }
-                if icon_btn(ui, "🔄", "Şimdi yenile").clicked() {
+                if icon_btn(ui, "🔄", tr("refresh_now")).clicked() {
                     self.refresh();
                 }
-                let r = icon_btn(ui, "➕", "Hesap ekle");
+                let r = icon_btn(ui, "➕", tr("add_account"));
                 egui::Popup::menu(&r).show(|ui| self.add_menu(ui));
             });
         });
     }
 
     fn add_menu(&mut self, ui: &mut egui::Ui) {
-        if ui.button("ChatGPT hesabı ekle").clicked() {
+        if ui.button(tr("add_chatgpt")).clicked() {
             self.start_login(ui.ctx(), Provider::Codex, None);
             ui.close();
         }
-        if ui.button("Claude hesabı ekle").clicked() {
+        if ui.button(tr("add_claude")).clicked() {
             self.start_login(ui.ctx(), Provider::Claude, None);
             ui.close();
         }
     }
 
     fn context_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("➕  Hesap ekle", |ui| self.add_menu(ui));
-        if ui.button("🔄  Yenile").clicked() {
+        ui.menu_button(format!("➕  {}", tr("add_account")), |ui| self.add_menu(ui));
+        if ui.button(format!("🔄  {}", tr("refresh"))).clicked() {
             self.refresh();
             ui.close();
         }
-        if ui.button("⚙  Ayarlar").clicked() {
+        if ui.button(format!("⚙  {}", tr("settings"))).clicked() {
             self.toggle_settings();
             ui.close();
         }
         let mut c = self.cfg.lock().unwrap();
-        let mut changed = ui.checkbox(&mut c.settings.detailed, "Ayrıntılı görünüm").changed();
-        if ui.checkbox(&mut c.settings.always_on_top, "Her zaman üstte").changed() {
+        let mut changed = ui.checkbox(&mut c.settings.detailed, tr("detailed_view")).changed();
+        if ui.checkbox(&mut c.settings.always_on_top, tr("always_on_top")).changed() {
             set_on_top(ui.ctx(), c.settings.always_on_top);
             changed = true;
         }
@@ -359,7 +484,7 @@ impl WidgetApp {
         }
         drop(c);
         ui.separator();
-        if ui.button("Çıkış").clicked() {
+        if ui.button(tr("quit")).clicked() {
             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
         }
     }
@@ -381,10 +506,10 @@ impl WidgetApp {
         let accounts: Vec<Account> = cfg.accounts.into_iter().filter(|a| a.enabled).collect();
 
         if accounts.is_empty() {
-            ui.label(RichText::new("Henüz hesap yok").color(DIM));
+            ui.label(RichText::new(tr("no_accounts")).color(DIM));
             ui.horizontal(|ui| {
-                self.login_pill_new(ui, Provider::Codex, "ChatGPT ekle");
-                self.login_pill_new(ui, Provider::Claude, "Claude ekle");
+                self.login_pill_new(ui, Provider::Codex, tr("add_chatgpt_short"));
+                self.login_pill_new(ui, Provider::Claude, tr("add_claude_short"));
             });
         }
         if cfg.settings.detailed {
@@ -412,12 +537,12 @@ impl WidgetApp {
         let Some(provider) = self.pending.as_ref().map(|p| p.provider) else { return };
         ui.horizontal(|ui| {
             ui.add(egui::Spinner::new().size(11.0));
-            ui.label(RichText::new(format!("{} girişi bekleniyor…", provider.label())).size(11.0).color(DIM));
+            ui.label(RichText::new(tf("login_waiting_for", provider.label())).size(11.0).color(DIM));
         });
         ui.horizontal(|ui| {
             if ui
-                .add(pill("📋 Adresi yapıştır"))
-                .on_hover_text("Tarayıcı \"siteye ulaşılamıyor\" dediyse adres çubuğundaki\nlocalhost/...code=... adresini kopyala ve buna bas")
+                .add(pill(tr("paste_url")))
+                .on_hover_text(tr("paste_url_tip"))
                 .clicked()
             {
                 let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
@@ -426,10 +551,10 @@ impl WidgetApp {
                         let _ = p.paste.send(text);
                     }
                 } else {
-                    self.toast = Some(("Panoda giriş adresi yok — önce tarayıcıdaki adresi kopyala".into(), true, Instant::now()));
+                    self.toast = Some((tr("no_url_clip").into(), true, Instant::now()));
                 }
             }
-            if ui.add(pill("iptal")).clicked() {
+            if ui.add(pill(tr("cancel"))).clicked() {
                 if let Some(p) = self.pending.take() {
                     p.cancel.store(true, Ordering::Relaxed);
                 }
@@ -480,11 +605,11 @@ impl WidgetApp {
                     ui.add(egui::Spinner::new().size(10.0));
                 } else if let Some(t) = st.updated {
                     ui.label(RichText::new(t.format("%H:%M").to_string()).size(10.5).color(DIM))
-                        .on_hover_text("Son güncelleme");
+                        .on_hover_text(tr("last_update"));
                 }
                 if st.error.is_some() && usage.is_some() {
                     ui.label(RichText::new("⚠").size(12.0).color(Color32::from_rgb(250, 190, 100)))
-                        .on_hover_text(st.error.clone().unwrap_or_default());
+                        .on_hover_text(providers::err_text(st.error.as_deref().unwrap_or_default()));
                 }
             });
         });
@@ -498,7 +623,7 @@ impl WidgetApp {
             // Hourly: "5 saat · ↻ 2sa 38dk" .......... 22%
             ui.horizontal(|ui| {
                 let r = fmt_reset(w.resets_at);
-                let label = if r.is_empty() { w.label.clone() } else { format!("{} · ↻ {r}", w.label) };
+                let label = if r.is_empty() { w.label() } else { format!("{} · ↻ {r}", w.label()) };
                 ui.label(RichText::new(label).size(11.5).color(DIM));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(format!("{u:.0}%")).size(15.0).strong().color(pct_color(u, alert)));
@@ -515,23 +640,23 @@ impl WidgetApp {
                 let left = (100.0 - wu).max(0.0);
                 ui.horizontal(|ui| {
                     let r = fmt_reset(wk.resets_at);
-                    let label = if r.is_empty() { wk.label.clone() } else { format!("{} · ↻ {r}", wk.label) };
+                    let label = if r.is_empty() { wk.label() } else { format!("{} · ↻ {r}", wk.label()) };
                     ui.label(RichText::new(label).size(11.5).color(DIM));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("kalan %{left:.0}"))
+                            RichText::new(tf("left_pct", format!("{left:.0}")))
                                 .size(12.0)
                                 .strong()
                                 .color(if wu >= alert - 20.0 { pct_color(wu, alert) } else { NAME }),
                         )
-                        .on_hover_text(format!("Kullanılan %{wu:.0}"));
+                        .on_hover_text(tf("used_pct", format!("{wu:.0}")));
                     });
                 });
             }
         } else if let Some(e) = &st.error {
             ui.add(egui::Label::new(RichText::new(short_err(e)).size(11.0).color(DIM)).wrap());
         } else {
-            ui.label(RichText::new("yükleniyor…").size(11.0).color(DIM));
+            ui.label(RichText::new(tr("loading")).size(11.0).color(DIM));
         }
     }
 
@@ -575,11 +700,11 @@ impl WidgetApp {
                 ui.label(RichText::new(group).size(10.0).strong().color(provider_color(p).gamma_multiply(0.85)));
                 if first {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        cell(ui, COL_WEEK, true, RichText::new("HAFTA").size(9.5).color(DIM))
-                            .on_hover_text("Haftalık kalan");
+                        cell(ui, COL_WEEK, true, RichText::new(tr("col_week")).size(9.5).color(DIM))
+                            .on_hover_text(tr("col_week_tip"));
                         let w = COL_PCT + COL_RESET + ui.spacing().item_spacing.x;
-                        cell(ui, w, false, RichText::new("5 SAAT").size(9.5).color(DIM))
-                            .on_hover_text("5 saatlik kullanım · sıfırlanmaya kalan");
+                        cell(ui, w, false, RichText::new(tr("col_session")).size(9.5).color(DIM))
+                            .on_hover_text(tr("col_session_tip"));
                     });
                 }
             });
@@ -599,7 +724,7 @@ impl WidgetApp {
                     ui.add(egui::Spinner::new().size(9.0));
                 } else if let Some(t) = latest {
                     ui.label(RichText::new(format!("↻ {}", t.format("%H:%M"))).size(9.5).color(DIM))
-                        .on_hover_text("Son güncelleme");
+                        .on_hover_text(tr("last_update"));
                 }
             });
         });
@@ -635,7 +760,7 @@ impl WidgetApp {
                         } else {
                             NAME
                         };
-                        cell(ui, COL_WEEK, true, RichText::new(format!("%{left:.0}")).size(12.0).color(c));
+                        cell(ui, COL_WEEK, true, RichText::new(tf("left_pct_short", format!("{left:.0}"))).size(12.0).color(c));
                     }
                     None => {
                         cell(ui, COL_WEEK, true, RichText::new("—").size(12.0).color(DIM));
@@ -657,7 +782,7 @@ impl WidgetApp {
                     _ => {
                         let (t, c) = match &st.error {
                             Some(e) => (format!("⚠ {}", short_err(e)), Color32::from_rgb(250, 190, 100)),
-                            None => ("yükleniyor…".into(), DIM),
+                            None => (tr("loading").into(), DIM),
                         };
                         ui.add(egui::Label::new(RichText::new(t).size(11.0).color(c)).truncate());
                     }
@@ -679,17 +804,17 @@ impl WidgetApp {
             for w in &u.windows {
                 let wu = effective_used(w);
                 if is_weekly(w) {
-                    tip += &format!("\n{}: kalan %{:.0} (kullanılan %{wu:.0})  ↻ {}", w.label, 100.0 - wu, fmt_reset(w.resets_at));
+                    tip += &format!("\n{}: {} ({})  ↻ {}", w.label(), tf("left_pct", format!("{:.0}", 100.0 - wu)), tf("used_pct", format!("{wu:.0}")), fmt_reset(w.resets_at));
                 } else {
-                    tip += &format!("\n{}: %{wu:.0}  ↻ {}", w.label, fmt_reset(w.resets_at));
+                    tip += &format!("\n{}: {wu:.0}%  ↻ {}", w.label(), fmt_reset(w.resets_at));
                 }
             }
             if let Some(t) = st.updated {
-                tip += &format!("\n\nGüncellendi: {}", t.format("%H:%M"));
+                tip += &format!("\n\n{}", tf("updated_at", t.format("%H:%M")));
             }
         }
         if let Some(e) = &st.error {
-            tip += &format!("\n⚠ {e}");
+            tip += &format!("\n⚠ {}", providers::err_text(e));
         }
         row.response.on_hover_text(tip);
     }
@@ -703,7 +828,7 @@ impl WidgetApp {
         // Segmented tabs.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            for (t, label) in [(Tab::Accounts, "Hesaplar"), (Tab::Look, "Görünüm"), (Tab::About, "Hakkında")] {
+            for (t, label) in [(Tab::Accounts, tr("tab_accounts")), (Tab::Look, tr("tab_look")), (Tab::About, tr("tab_about"))] {
                 if ui.add(segment(label, self.tab == t)).clicked() {
                     self.tab = t;
                 }
@@ -722,13 +847,13 @@ impl WidgetApp {
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(primary_btn("Kaydet")).clicked() {
+            if ui.add(primary_btn(tr("save"))).clicked() {
                 set_on_top(ui.ctx(), draft.settings.always_on_top);
                 set_autostart(self.autostart);
                 self.commit(&mut draft);
                 close = true;
             }
-            if ui.add(ghost_btn("Vazgeç")).clicked() {
+            if ui.add(ghost_btn(tr("discard"))).clicked() {
                 close = true;
             }
         });
@@ -740,7 +865,7 @@ impl WidgetApp {
 
     fn accounts_tab(&mut self, ui: &mut egui::Ui, draft: &mut Config) {
         let states = self.states.lock().unwrap().clone();
-        ui.label(RichText::new("⠿ tutamacından sürükleyerek sırala — widget aynı sırayı kullanır.").size(10.5).color(DIM));
+        ui.label(RichText::new(tr("drag_hint")).size(10.5).color(DIM));
         ui.add_space(4.0);
 
         let mut remove = None;
@@ -758,7 +883,7 @@ impl WidgetApp {
                     })
                     .response
                     .on_hover_cursor(egui::CursorIcon::Grab)
-                    .on_hover_text("Sürükle");
+                    .on_hover_text(tr("drag"));
                     let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 4.0, provider_color(a.provider));
                     ui.vertical(|ui| {
@@ -770,7 +895,7 @@ impl WidgetApp {
                                 .font(egui::FontId::proportional(13.5))
                                 .text_color(if a.enabled { TEXT } else { DIM }),
                         )
-                        .on_hover_text("Adı değiştirmek için tıkla");
+                        .on_hover_text(tr("rename_tip"));
                         let mut sub = a.provider.label().to_string();
                         if let Some(u) = st.and_then(|s| s.usage.as_ref()) {
                             if let Some(p) = &u.plan {
@@ -783,13 +908,13 @@ impl WidgetApp {
                         ui.add(egui::Label::new(RichText::new(sub).size(10.5).color(DIM)).truncate());
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_btn(ui, "🗑", "Hesabı kaldır").clicked() {
+                        if icon_btn(ui, "🗑", tr("remove_acc")).clicked() {
                             remove = Some(i);
                         }
-                        if icon_btn(ui, "🔑", "Yeniden giriş yap").clicked() {
+                        if icon_btn(ui, "🔑", tr("relogin")).clicked() {
                             relogin = Some((a.provider, a.id.clone()));
                         }
-                        toggle(ui, &mut a.enabled).on_hover_text("Widget'ta göster");
+                        toggle(ui, &mut a.enabled).on_hover_text(tr("show_in_widget"));
                     });
                 });
             });
@@ -823,18 +948,18 @@ impl WidgetApp {
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(big_btn("+  ChatGPT hesabı", Provider::Codex)).clicked() {
+            if ui.add(big_btn(tr("plus_chatgpt"), Provider::Codex)).clicked() {
                 self.commit(draft);
                 self.start_login(ui.ctx(), Provider::Codex, None);
             }
-            if ui.add(big_btn("+  Claude hesabı", Provider::Claude)).clicked() {
+            if ui.add(big_btn(tr("plus_claude"), Provider::Claude)).clicked() {
                 self.commit(draft);
                 self.start_login(ui.ctx(), Provider::Claude, None);
             }
         });
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Başka bir hesap eklerken tarayıcıda o siteden çıkış yap ya da gizli pencere kullan; yoksa aynı hesap tekrar gelir.")
+            RichText::new(tr("other_account_tip"))
                 .size(10.5)
                 .color(DIM),
         );
@@ -846,43 +971,62 @@ impl WidgetApp {
         let s = &mut draft.settings;
         ui.spacing_mut().slider_width = 150.0;
 
-        group_title(ui, "WIDGET");
-        setting_row(ui, "Her zaman üstte", "Diğer pencerelerin üzerinde kalsın", |ui| {
+        group_title(ui, tr("g_widget"));
+        setting_row(ui, tr("always_on_top"), tr("on_top_sub"), |ui| {
             toggle(ui, &mut s.always_on_top);
         });
-        setting_row(ui, "Ayrıntılı görünüm", "Kart görünümü · widget'a çift tıklayınca da değişir", |ui| {
+        setting_row(ui, tr("detailed_view"), tr("detailed_sub"), |ui| {
             toggle(ui, &mut s.detailed);
         });
-        setting_row(ui, "Sıralama", "", |ui| {
-            if ui.add(segment("En çok kullanılan", s.sort_by_usage)).clicked() {
+        setting_row(ui, tr("sorting"), "", |ui| {
+            if ui.add(segment(tr("sort_usage"), s.sort_by_usage)).clicked() {
                 s.sort_by_usage = true;
             }
-            if ui.add(segment("Benim sıram", !s.sort_by_usage)).clicked() {
+            if ui.add(segment(tr("sort_mine"), !s.sort_by_usage)).clicked() {
                 s.sort_by_usage = false;
             }
         });
-        setting_row(ui, "Windows ile başlat", "Oturum açınca widget kendiliğinden açılsın", |ui| {
+        setting_row(ui, tr("autostart"), tr("autostart_sub"), |ui| {
             toggle(ui, &mut self.autostart);
+        });
+        setting_row(ui, tr("tray"), tr("tray_sub"), |ui| {
+            toggle(ui, &mut s.tray);
+        });
+        setting_row(ui, tr("taskbar"), tr("taskbar_sub"), |ui| {
+            toggle(ui, &mut s.taskbar);
+        });
+        setting_row(ui, tr("language"), "", |ui| {
+            let current = if s.lang == "auto" {
+                tr("lang_auto").to_string()
+            } else {
+                crate::i18n::LANGS.iter().find(|(c, _)| *c == s.lang).map(|(_, n)| n.to_string()).unwrap_or_default()
+            };
+            egui::ComboBox::from_id_salt("lang").selected_text(current).width(130.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut s.lang, "auto".to_string(), tr("lang_auto"));
+                for (code, name) in crate::i18n::LANGS {
+                    ui.selectable_value(&mut s.lang, code.to_string(), name);
+                }
+            });
         });
 
         ui.add_space(6.0);
-        group_title(ui, "GÖRÜNÜM");
-        setting_row(ui, "Cam koyuluğu", "", |ui| {
+        group_title(ui, tr("g_look"));
+        setting_row(ui, tr("glass"), "", |ui| {
             ui.add(egui::Slider::new(&mut s.opacity, 0.0..=1.0).show_value(false));
         });
-        setting_row(ui, "Genişlik", "", |ui| {
+        setting_row(ui, tr("width"), "", |ui| {
             ui.add(egui::Slider::new(&mut s.width, 260.0..=480.0).show_value(false));
         });
 
         ui.add_space(6.0);
-        group_title(ui, "VERİ");
-        setting_row(ui, "Yenileme aralığı", "", |ui| {
+        group_title(ui, tr("g_data"));
+        setting_row(ui, tr("refresh_interval"), "", |ui| {
             let mut mins = s.refresh_secs as f64 / 60.0;
-            if ui.add(egui::Slider::new(&mut mins, 1.0..=15.0).step_by(1.0).fixed_decimals(0).suffix(" dk")).changed() {
+            if ui.add(egui::Slider::new(&mut mins, 1.0..=15.0).step_by(1.0).fixed_decimals(0).suffix(tr("min_suffix"))).changed() {
                 s.refresh_secs = (mins * 60.0) as u64;
             }
         });
-        setting_row(ui, "Uyarı eşiği", "Saatlik kullanım bunu geçince kırmızı", |ui| {
+        setting_row(ui, tr("alert"), tr("alert_sub"), |ui| {
             ui.add(egui::Slider::new(&mut s.alert_pct, 50.0..=100.0).step_by(5.0).fixed_decimals(0).prefix("%"));
         });
     }
@@ -890,30 +1034,31 @@ impl WidgetApp {
     fn about_tab(&mut self, ui: &mut egui::Ui) {
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("AI Kullanım Takip").size(16.0).strong().color(TEXT));
-            ui.label(RichText::new(format!("Sürüm {}", update::VERSION)).size(11.5).color(DIM));
+            ui.label(RichText::new(tr("app_name")).size(16.0).strong().color(TEXT));
+            ui.label(RichText::new(tf("version", update::VERSION)).size(11.5).color(DIM));
+            ui.label(RichText::new(tr("open_source")).size(11.0).color(DIM));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let st = self.upd.lock().unwrap().clone();
                 match st {
                     Upd::Checking => {
                         ui.add(egui::Spinner::new().size(11.0));
-                        ui.label(RichText::new("denetleniyor…").size(11.0).color(DIM));
+                        ui.label(RichText::new(tr("checking")).size(11.0).color(DIM));
                     }
                     Upd::UpToDate => {
-                        ui.label(RichText::new("✓ Güncel").size(11.5).color(ACCENT));
+                        ui.label(RichText::new(tr("up_to_date")).size(11.5).color(ACCENT));
                     }
                     Upd::Available(r) => {
-                        ui.label(RichText::new(format!("v{} mevcut — üstteki butona bas", r.version)).size(11.5).color(ACCENT));
+                        ui.label(RichText::new(tf("available", &r.version)).size(11.5).color(ACCENT));
                     }
                     Upd::Failed(e) | Upd::InstallFailed(e) => {
-                        ui.label(RichText::new("Denetlenemedi").size(11.5).color(DIM)).on_hover_text(e);
+                        ui.label(RichText::new(tr("check_failed")).size(11.5).color(DIM)).on_hover_text(e);
                     }
                     _ => {}
                 }
             });
             ui.add_space(4.0);
-            if ui.add(pill("Güncellemeleri denetle")).clicked() {
+            if ui.add(pill(tr("check_updates"))).clicked() {
                 let (upd, ctx) = (self.upd.clone(), ui.ctx().clone());
                 std::thread::spawn(move || check_update(&upd, &ctx));
             }
@@ -927,13 +1072,13 @@ impl WidgetApp {
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Veri klasörü").size(11.5).color(NAME));
-                if ui.add(pill("Aç")).on_hover_text(app_dir().display().to_string()).clicked() {
+                ui.label(RichText::new(tr("data_folder")).size(11.5).color(NAME));
+                if ui.add(pill(tr("open"))).on_hover_text(app_dir().display().to_string()).clicked() {
                     let _ = std::process::Command::new("explorer").arg(app_dir()).spawn();
                 }
             });
             ui.label(
-                RichText::new("Girişler yalnızca bu bilgisayarda saklanır; veriler sadece Anthropic, OpenAI ve güncelleme için GitHub'a gider.")
+                RichText::new(tr("privacy"))
                     .size(10.5)
                     .color(DIM),
             );
@@ -947,7 +1092,20 @@ impl WidgetApp {
         c.save();
         drop(c);
         if let Some(h) = self.hwnd {
-            accent(h, 4, glass_tint(draft.settings.opacity));
+            if !self.demo {
+                accent(h, 4, glass_tint(draft.settings.opacity));
+            }
+        }
+        // Language and tray changes apply immediately (the tray menu is rebuilt in the new language).
+        let lang_changed = crate::i18n::current_code() != {
+            crate::i18n::set_lang(&draft.settings.lang);
+            crate::i18n::current_code()
+        };
+        if !draft.settings.tray {
+            self.tray = None;
+        } else if (self.tray.is_none() || lang_changed) && !self.demo {
+            self.tray = None;
+            self.tray = tray::Tray::new();
         }
         self.refresh();
     }
@@ -972,7 +1130,7 @@ fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&
 }
 
 fn short_err(e: &str) -> String {
-    if is_auth_err(e) { "Giriş gerekli".into() } else { e.chars().take(90).collect() }
+    if is_auth_err(e) { tr("login_needed").into() } else { providers::err_text(e).chars().take(90).collect() }
 }
 
 const COL_NAME: f32 = 92.0;
@@ -1242,7 +1400,8 @@ fn set_on_top(ctx: &egui::Context, on: bool) {
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    for (name, file) in [("segoe", "segoeui.ttf"), ("segoesym", "seguisym.ttf")] {
+    // Segoe UI (Latin, Cyrillic) + symbol fallback + Microsoft YaHei for Chinese.
+    for (name, file) in [("segoe", "segoeui.ttf"), ("segoesym", "seguisym.ttf"), ("yahei", "msyh.ttc")] {
         if let Ok(bytes) = std::fs::read(format!("{windir}\\Fonts\\{file}")) {
             fonts.font_data.insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
             let fam = fonts.families.entry(egui::FontFamily::Proportional).or_default();
@@ -1314,9 +1473,15 @@ impl eframe::App for WidgetApp {
         [0.0; 4]
     }
 
+    /// Runs even while the window is hidden in the tray.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_tray(ctx);
+        self.poll_logins();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.poll_logins();
+        self.handle_shot(&ctx);
         let settings = self.cfg.lock().unwrap().settings.clone();
         let editing = self.draft.is_some();
         let width = if editing {
@@ -1327,7 +1492,7 @@ impl eframe::App for WidgetApp {
             settings.width.max(340.0) // the table needs room for its columns
         };
         // The acrylic accent provides the tint; only the settings page gets extra darkening.
-        let alpha = if editing { 150 } else { 0 };
+        let alpha = if editing { 150 } else if self.demo { 120 } else { 0 };
         let hovered = ctx.input(|i| i.pointer.has_pointer());
 
         let resp = egui::Frame::NONE

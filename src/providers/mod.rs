@@ -7,12 +7,54 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// Rolling window of N seconds (5 h for both services).
+    Session(i64),
+    Weekly,
+    /// Per-model weekly limit (Claude: Opus / Sonnet).
+    WeeklyModel(String),
+}
+
 #[derive(Clone, Debug)]
 pub struct Window {
-    pub label: String,
+    pub kind: Kind,
     /// 0..=100
     pub used: f64,
     pub resets_at: Option<DateTime<Utc>>,
+}
+
+impl Window {
+    pub fn is_weekly(&self) -> bool {
+        !matches!(self.kind, Kind::Session(_))
+    }
+    /// Localized label, e.g. "5 saat", "Weekly", "Haftalık · Opus".
+    pub fn label(&self) -> String {
+        use crate::i18n::{t, tf};
+        match &self.kind {
+            Kind::Session(s) if *s >= 86400 => tf("days_n", s / 86400),
+            Kind::Session(s) if *s >= 3600 => tf("session_h", s / 3600),
+            Kind::Session(s) if *s > 0 => tf("minutes_n", s / 60),
+            Kind::Session(_) => t("limit").into(),
+            Kind::Weekly => t("weekly").into(),
+            Kind::WeeklyModel(m) => format!("{} · {m}", t("weekly")),
+        }
+    }
+}
+
+/// Errors that mean "sign in again" start with this marker (stripped for display).
+pub const AUTH_MARK: char = '\u{1}';
+
+pub fn auth_err(msg: &str) -> String {
+    format!("{AUTH_MARK}{msg}")
+}
+
+pub fn is_auth_err(e: &str) -> bool {
+    e.starts_with(AUTH_MARK)
+}
+
+pub fn err_text(e: &str) -> &str {
+    e.trim_start_matches(AUTH_MARK)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -50,30 +92,29 @@ pub(crate) fn call(req: ureq::Request, body: Option<&Value>) -> Result<Value, Ht
     match res {
         Ok(r) => r
             .into_json::<Value>()
-            .map_err(|e| HttpErr::Other(format!("Geçersiz yanıt: {e}"))),
+            .map_err(|e| HttpErr::Other(format!("{}: {e}", crate::i18n::t("err_bad_resp")))),
         Err(ureq::Error::Status(code, r)) => {
             let txt = r.into_string().unwrap_or_default();
             Err(HttpErr::Status(code, txt.chars().take(200).collect()))
         }
-        Err(ureq::Error::Transport(t)) => Err(HttpErr::Other(format!("Bağlantı hatası: {}", t.kind()))),
+        Err(ureq::Error::Transport(t)) => Err(HttpErr::Other(crate::i18n::tf("err_conn", t.kind()))),
     }
 }
 
 pub(crate) fn describe(e: HttpErr) -> String {
+    use crate::i18n::t;
     match e {
-        HttpErr::Status(401, _) | HttpErr::Status(403, _) => {
-            "Oturum geçersiz / süresi dolmuş — yeniden giriş yap".into()
-        }
-        HttpErr::Status(429, _) => "Hız sınırı (429), sonra tekrar denenecek".into(),
+        HttpErr::Status(401, _) | HttpErr::Status(403, _) => auth_err(t("err_auth")),
+        HttpErr::Status(429, _) => t("err_429").into(),
         HttpErr::Status(c, m) => format!("HTTP {c}: {m}"),
         HttpErr::Other(m) => m,
     }
 }
 
+/// Missing/unreadable login file → "sign in" error.
 pub(crate) fn read_json(path: &Path) -> Result<Value, String> {
-    let s = std::fs::read_to_string(path)
-        .map_err(|_| format!("Giriş dosyası bulunamadı: {}", path.display()))?;
-    serde_json::from_str(&s).map_err(|e| format!("Dosya okunamadı: {e}"))
+    let s = std::fs::read_to_string(path).map_err(|_| auth_err(crate::i18n::t("err_no_login")))?;
+    serde_json::from_str(&s).map_err(|_| auth_err(crate::i18n::t("err_no_login")))
 }
 
 /// Writes JSON atomically (tmp + rename) so the CLI never sees a half-written file.
@@ -118,12 +159,7 @@ fn epoch_any(n: i64) -> Option<DateTime<Utc>> {
     }
 }
 
-pub(crate) fn window_label(secs: i64) -> String {
-    match secs {
-        s if s >= 6 * 86400 => "Haftalık".into(),
-        s if s >= 86400 => format!("{} gün", s / 86400),
-        s if s >= 3600 => format!("{} saat", s / 3600),
-        s if s > 0 => format!("{} dk", s / 60),
-        _ => "Limit".into(),
-    }
+/// Window kind from its length (≥ 6 days counts as weekly).
+pub(crate) fn kind_for(secs: i64) -> Kind {
+    if secs >= 6 * 86400 { Kind::Weekly } else { Kind::Session(secs) }
 }

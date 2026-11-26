@@ -58,6 +58,24 @@ pub struct Settings {
     /// false = the order set in settings, true = busiest account first.
     #[serde(default)]
     pub sort_by_usage: bool,
+    /// "auto" (Windows language) or a code from `i18n::LANGS`. Configs from before 0.5 had no
+    /// language setting and the app was Turkish-only, so they keep Turkish.
+    #[serde(default = "legacy_lang")]
+    pub lang: String,
+    /// Usage ring in the notification area (system tray).
+    #[serde(default = "yes")]
+    pub tray: bool,
+    /// Show a taskbar button (applies on next start).
+    #[serde(default)]
+    pub taskbar: bool,
+}
+
+fn auto() -> String {
+    "auto".into()
+}
+
+fn legacy_lang() -> String {
+    "tr".into()
 }
 
 impl Default for Settings {
@@ -71,6 +89,9 @@ impl Default for Settings {
             width: default_width(),
             alert_pct: default_alert(),
             sort_by_usage: false,
+            lang: auto(),
+            tray: true,
+            taskbar: false,
         }
     }
 }
@@ -96,6 +117,9 @@ pub struct Config {
     pub accounts: Vec<Account>,
     #[serde(default)]
     pub settings: Settings,
+    /// Demo mode: never written to disk.
+    #[serde(skip)]
+    pub readonly: bool,
 }
 
 pub fn app_dir() -> PathBuf {
@@ -151,12 +175,16 @@ impl Config {
                 },
             ],
             settings: Settings::default(),
+            readonly: false,
         };
         c.save();
         c
     }
 
     pub fn save(&self) {
+        if self.readonly {
+            return;
+        }
         let _ = std::fs::create_dir_all(app_dir());
         if let Ok(s) = serde_json::to_string_pretty(self) {
             let tmp = config_path().with_extension("json.tmp");

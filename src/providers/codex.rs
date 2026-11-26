@@ -35,7 +35,7 @@ pub fn fetch(src: &Source) -> Result<Usage, String> {
     let t = &file["tokens"];
     let token = t["access_token"]
         .as_str()
-        .ok_or("Bu klasörde ChatGPT girişi yok — `codex login` yap")?
+        .ok_or_else(|| auth_err(crate::i18n::t("err_no_login")))?
         .to_string();
     let account_id = t["account_id"].as_str().map(String::from);
     let base = identity(&file);
@@ -75,12 +75,12 @@ fn get_usage(token: &str, account_id: Option<&str>, mut base: Usage) -> Result<U
         base.plan = v["plan_type"].as_str().map(|s| s.to_uppercase());
     }
     let rl = &v["rate_limit"];
-    for (key, fallback) in [("primary_window", "5 saat"), ("secondary_window", "Haftalık")] {
+    for (key, fallback) in [("primary_window", Kind::Session(5 * 3600)), ("secondary_window", Kind::Weekly)] {
         let w = &rl[key];
         let Some(used) = w["used_percent"].as_f64() else { continue };
         let secs = w["limit_window_seconds"].as_i64().unwrap_or(0);
         base.windows.push(Window {
-            label: if secs > 0 { window_label(secs) } else { fallback.into() },
+            kind: if secs > 0 { kind_for(secs) } else { fallback },
             used: used.clamp(0.0, 100.0),
             resets_at: parse_time(&w["reset_at"]).or_else(|| {
                 w["reset_after_seconds"]
@@ -90,7 +90,7 @@ fn get_usage(token: &str, account_id: Option<&str>, mut base: Usage) -> Result<U
         });
     }
     if base.windows.is_empty() {
-        return Err(HttpErr::Other("Bu hesapta limit bilgisi yok (ücretsiz plan olabilir)".into()));
+        return Err(HttpErr::Other(crate::i18n::t("err_no_data").into()));
     }
     Ok(base)
 }
@@ -100,7 +100,7 @@ fn refresh(path: &std::path::Path, file: &mut Value) -> Result<String, String> {
     let t = &file["tokens"];
     let rt = t["refresh_token"]
         .as_str()
-        .ok_or("Token süresi dolmuş — `codex login` ile yeniden giriş yap")?
+        .ok_or_else(|| auth_err(crate::i18n::t("err_refresh")))?
         .to_string();
     let client_id = t["oauth_provenance"]["client_id"]
         .as_str()
@@ -112,9 +112,15 @@ fn refresh(path: &std::path::Path, file: &mut Value) -> Result<String, String> {
         "refresh_token": rt,
         "scope": "openid profile email",
     });
-    let r = call(agent().post(TOKEN_URL), Some(&body))
-        .map_err(|e| format!("Token yenilenemedi: {} — `codex login` yap", describe(e)))?;
-    let at = r["access_token"].as_str().ok_or("Yenileme yanıtı hatalı")?.to_string();
+    let r = call(agent().post(TOKEN_URL), Some(&body)).map_err(|e| match e {
+        // Rejected refresh token → the user has to sign in again.
+        HttpErr::Status(400..=403, _) => auth_err(crate::i18n::t("err_refresh")),
+        e => describe(e),
+    })?;
+    let at = r["access_token"]
+        .as_str()
+        .ok_or_else(|| auth_err(crate::i18n::t("err_refresh")))?
+        .to_string();
     let tk = &mut file["tokens"];
     tk["access_token"] = json!(at);
     for k in ["refresh_token", "id_token"] {

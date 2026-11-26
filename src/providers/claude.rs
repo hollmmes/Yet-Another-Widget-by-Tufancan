@@ -36,7 +36,7 @@ pub fn fetch(src: &Source) -> Result<Usage, String> {
     let oauth = file
         .get("claudeAiOauth")
         .cloned()
-        .ok_or("Bu klasörde Claude girişi yok — `claude` ile /login yap")?;
+        .ok_or_else(|| auth_err(crate::i18n::t("err_no_login")))?;
     let mut token = oauth["accessToken"].as_str().unwrap_or_default().to_string();
     let plan = oauth["subscriptionType"].as_str().map(capitalize);
     let expires = oauth["expiresAt"].as_i64().unwrap_or(0);
@@ -68,23 +68,19 @@ fn get_usage(token: &str, plan: Option<String>) -> Result<Usage, HttpErr> {
     )?;
 
     let mut windows = Vec::new();
-    for (key, label) in [
-        ("five_hour", "5 saat"),
-        ("seven_day", "Haftalık"),
-        ("seven_day_opus", "Haftalık · Opus"),
-        ("seven_day_sonnet", "Haftalık · Sonnet"),
+    for (key, kind) in [
+        ("five_hour", Kind::Session(5 * 3600)),
+        ("seven_day", Kind::Weekly),
+        ("seven_day_opus", Kind::WeeklyModel("Opus".into())),
+        ("seven_day_sonnet", Kind::WeeklyModel("Sonnet".into())),
     ] {
         let w = &v[key];
         if let Some(u) = w["utilization"].as_f64() {
-            windows.push(Window {
-                label: label.into(),
-                used: u.clamp(0.0, 100.0),
-                resets_at: parse_time(&w["resets_at"]),
-            });
+            windows.push(Window { kind, used: u.clamp(0.0, 100.0), resets_at: parse_time(&w["resets_at"]) });
         }
     }
     if windows.is_empty() {
-        return Err(HttpErr::Other("Kullanım verisi boş geldi".into()));
+        return Err(HttpErr::Other(crate::i18n::t("err_no_data").into()));
     }
     Ok(Usage { windows, plan, email: None })
 }
@@ -94,7 +90,7 @@ fn get_usage(token: &str, plan: Option<String>) -> Result<Usage, HttpErr> {
 fn refresh(path: &std::path::Path, file: &mut Value) -> Result<String, String> {
     let rt = file["claudeAiOauth"]["refreshToken"]
         .as_str()
-        .ok_or("Token süresi dolmuş ve yenileme anahtarı yok — yeniden /login yap")?
+        .ok_or_else(|| auth_err(crate::i18n::t("err_refresh")))?
         .to_string();
     let body = json!({ "grant_type": "refresh_token", "refresh_token": rt, "client_id": CLIENT_ID });
 
@@ -102,7 +98,10 @@ fn refresh(path: &std::path::Path, file: &mut Value) -> Result<String, String> {
     for url in TOKEN_URLS {
         match call(agent().post(url), Some(&body)) {
             Ok(r) => {
-                let at = r["access_token"].as_str().ok_or("Yenileme yanıtı hatalı")?.to_string();
+                let at = r["access_token"]
+                    .as_str()
+                    .ok_or_else(|| auth_err(crate::i18n::t("err_refresh")))?
+                    .to_string();
                 let o = &mut file["claudeAiOauth"];
                 o["accessToken"] = json!(at);
                 if let Some(nrt) = r["refresh_token"].as_str() {
@@ -115,13 +114,15 @@ fn refresh(path: &std::path::Path, file: &mut Value) -> Result<String, String> {
                 return Ok(at);
             }
             Err(HttpErr::Status(404, _)) => continue,
+            // Rejected refresh token → the user has to sign in again.
+            Err(HttpErr::Status(400..=403, _)) => return Err(auth_err(crate::i18n::t("err_refresh"))),
             Err(e) => {
                 last = describe(e);
                 break;
             }
         }
     }
-    Err(format!("Token yenilenemedi: {last} — yeniden /login yap"))
+    Err(last)
 }
 
 fn capitalize(s: &str) -> String {

@@ -1,63 +1,71 @@
+<div align="center">
+
 # AI Kullanım Takip
 
-Claude ve ChatGPT (Codex) aboneliklerinin **saatlik (5 saat)** ve **haftalık** limitlerini, birden çok
-hesap için masaüstünde buğulu cam görünümlü küçük bir widget'ta gösteren Windows uygulaması.
-Rust ile yazıldı (egui/eframe).
+**Claude ve ChatGPT hesaplarının saatlik ve haftalık limitlerini masaüstünde gösteren küçük widget.**
 
-*A small frosted-glass Windows desktop widget that tracks the 5-hour and weekly usage limits of multiple
-Claude and ChatGPT (Codex) subscriptions.*
+**Türkçe** · [English](README.en.md) · [中文](README.zh-CN.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md)
 
-## Özellikler
-- **Tablo görünümü (varsayılan):** her hesap tek satır — 5 saatlik çubuk + yüzde + sıfırlanmaya kalan süre, haftalık **kalan** yüzde.
-  Hesaplar servise göre gruplanır ve ayarlarda belirlediğin sırada durur (istersen "en çok kullanılan önce").
-  Boştaki hesaplar soluk görünür; ayrıntılar satırın üzerine gelince.
-- **Ayrıntılı görünüm:** widget'a çift tıkla — plan, e-posta, Claude'da Opus / Sonnet haftalık limitleri.
-- Haftalık kalan %30'un altında sarı, %10'un altında kırmızı.
-- **Tek tuşla giriş:** ➕ → "ChatGPT hesabı ekle" / "Claude hesabı ekle" → tarayıcıda giriş yap → hesap eklenir.
-- Aynı servisten sınırsız hesap (ör. birden çok ChatGPT hesabı).
-- Ayarlar: hesapları sürükleyerek sırala, aç/kapat, yeniden adlandır, yeniden giriş yap.
-- Buğulu cam (acrylic), her zaman üstte, sürükle-bırak, sağ tık menüsü.
-- Süresi dolan oturumları otomatik yeniler.
-- **Otomatik güncelleme:** yeni sürüm çıkınca widget'ta "⬆ güncelle" butonu çıkar; indirir, SHA-256 ile doğrular ve yeniden başlar.
-- Windows açılışında başlatma seçeneği.
+[![Sürüm](https://img.shields.io/github/v/release/hollmmes/ai-kullanim-takip?label=s%C3%BCr%C3%BCm)](https://github.com/hollmmes/ai-kullanim-takip/releases/latest)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-green)](LICENSE)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
+![Rust](https://img.shields.io/badge/Rust-açık%20kaynak-orange)
+
+<img src="docs/images/widget-tr.png" width="340" alt="Widget"> &nbsp; <img src="docs/images/detailed-tr.png" width="260" alt="Ayrıntılı görünüm">
+
+</div>
+
+## Ne işe yarar?
+Birden fazla Claude veya ChatGPT hesabın varsa hangisinde ne kadar hak kaldığını tek bakışta görürsün:
+
+- **5 saatlik kullanım** — çubuk, yüzde ve sıfırlanmaya kalan süre
+- **Haftalık kalan** — azaldıkça sarı, sonra kırmızı olur
+- **Sınırsız hesap** — örneğin 4 ChatGPT + 2 Claude
 
 ## Kurulum
-**Hazır exe:** [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest) sayfasından
-`ai-kullanim-takip.exe` dosyasını indir, kalıcı bir klasöre koy (ör. `%LOCALAPPDATA%\Programs\AiKullanimTakip`) ve çalıştır.
-İmzasız olduğu için ilk açılışta SmartScreen uyarısı çıkabilir ("Ek bilgi" → "Yine de çalıştır").
+1. [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest) sayfasından **`ai-kullanim-takip.exe`** dosyasını indir.
+2. Kalıcı bir klasöre koy (örn. `%LOCALAPPDATA%\Programs\AiKullanimTakip`) ve çalıştır.
+3. Fareyi widget'ın üzerine getir → **➕** → hesabını seç → tarayıcıda giriş yap. Bu kadar.
 
-**Cargo ile:**
-```powershell
-cargo install --git https://github.com/hollmmes/ai-kullanim-takip
-ai-kullanim-takip
-```
+> Program imzasız olduğu için Windows ilk açılışta uyarı verebilir: **Ek bilgi → Yine de çalıştır**.
 
-## Kullanım
-- Fareyle üzerine gel → **➕** hesap ekle, **🔄** yenile, **⚙** ayarlar, **✖** kapat.
-- Başka bir hesap eklerken tarayıcıda o siteden çıkış yap ya da gizli pencere kullan; yoksa aynı hesap tekrar gelir.
-- Tarayıcı girişten sonra "siteye ulaşılamıyor" derse adres çubuğundaki `localhost/...code=...` adresini kopyala,
-  widget'taki **📋 Adresi yapıştır** butonuna bas.
-- Komut satırı: `--check` (kullanımları konsola yazar), `--settings [hesaplar|gorunum|hakkinda]` (ayarları açar), `--version`.
+Rust kuruluysa: `cargo install --git https://github.com/hollmmes/ai-kullanim-takip`
 
-## Nasıl çalışır
-Girişler Claude Code ve Codex CLI'lerinin kullandığı OAuth akışıyla yapılır; her hesap
-`%APPDATA%\AiUsageWidget\accounts\` altında kendi klasöründe, CLI'nin kendi dosya formatında saklanır
-(istersen o klasörü `CLAUDE_CONFIG_DIR` / `CODEX_HOME` olarak CLI'ye de verebilirsin).
-
-| Servis | Uç nokta |
+## Özellikler
+| | |
 |---|---|
-| Claude | `GET api.anthropic.com/api/oauth/usage` |
-| ChatGPT | `GET chatgpt.com/backend-api/wham/usage` |
+| 🪟 **Buğulu cam widget** | Her zaman üstte, sürükleyerek taşı, çift tıkla ayrıntılı görünüm |
+| 🔔 **Sistem tepsisi** | Saatin yanında kullanım halkası; tıkla aç/kapat, sağ tıkla menü |
+| ➖ **Simge durumuna küçült** | Tepsiye ya da görev çubuğuna küçülür |
+| 🔑 **Tek tıkla giriş** | Şifre uygulamaya girilmez, giriş tarayıcıda yapılır |
+| ↕️ **Kendi sıran** | Ayarlarda hesapları sürükleyerek sırala |
+| 🌍 **6 dil** | Türkçe, English, 中文, Русский, Español, Deutsch |
+| ⬆️ **Otomatik güncelleme** | Yeni sürüm çıkınca tek tıkla güncellenir (SHA-256 doğrulamalı) |
+| 🚀 **Windows ile başlat** | İstersen açılışta kendiliğinden gelir |
 
-> Bunlar resmi olmayan uç noktalardır; servisler değiştirirse bozulabilir. Uygulama hiçbir veriyi bu
-> servisler ve GitHub (güncelleme kontrolü) dışında bir yere göndermez.
+<div align="center">
+<img src="docs/images/settings-tr.png" width="300" alt="Hesaplar"> &nbsp; <img src="docs/images/appearance-tr.png" width="300" alt="Görünüm">
+</div>
 
-## Geliştirme
+## Gizlilik
+- Girişler **sadece senin bilgisayarında** saklanır (`%APPDATA%\AiUsageWidget`).
+- Uygulama yalnızca Anthropic'e, OpenAI'a ve güncelleme için GitHub'a bağlanır. Reklam, analiz, telemetri yok.
+- Kullanılan uç noktalar resmi değildir; servisler değiştirirse bir güncelleme gerekebilir.
+
+## Çeviriye katkı
+Yeni bir dil eklemek ya da çeviriyi düzeltmek kolay: tüm metinler tek dosyada, [`src/i18n.rs`](src/i18n.rs).
+Dili `LANGS` listesine ekle, her satıra bir sütun ekle, pull request aç. Eksik metinler İngilizce görünür.
+
+## Açık kaynak
+MIT lisanslı, Rust ile yazıldı ([egui](https://github.com/emilk/egui)). Hata bildirimi ve öneriler için [Issues](https://github.com/hollmmes/ai-kullanim-takip/issues).
+
+<details>
+<summary>Geliştiriciler için</summary>
+
 ```powershell
-cargo run --release
+cargo run --release                  # çalıştır
+cargo run --release -- --demo        # sahte verilerle dene (internet yok, hiçbir şey kaydedilmez)
+ai-kullanim-takip.exe --check        # hesapların kullanımını konsola yaz
 ```
-Yeni sürüm: `Cargo.toml`'daki `version`'ı artır, commit'le, `git tag vX.Y.Z` ve `git push --tags`.
-GitHub Actions exe'yi derleyip `.sha256` ile birlikte sürüme ekler; çalışan widget'lar güncellemeyi görür.
-
-## Lisans
-MIT
+Yeni sürüm: `Cargo.toml` → `version` artır, `git tag vX.Y.Z && git push --tags`. GitHub Actions exe'yi derleyip sürüme ekler.
+</details>

@@ -3,6 +3,10 @@
 //! a per-account folder, so the folder also works with `CLAUDE_CONFIG_DIR` / `CODEX_HOME`.
 
 use crate::config::{app_dir, Provider};
+use crate::i18n::{t, tf};
+
+/// Error value returned when the user cancels a login.
+pub const CANCELLED: &str = "\u{2}cancelled";
 use crate::providers::{agent, call, describe, jwt_claims, write_json, HttpErr};
 use base64::Engine;
 use serde_json::{json, Value};
@@ -50,7 +54,7 @@ pub struct Wait {
 }
 
 pub fn run(provider: Provider, dir: PathBuf, w: Wait) -> Result<(String, String), String> {
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", t("lg_folder")))?;
     let email = match provider {
         Provider::Codex => codex(&dir, &w)?,
         Provider::Claude => claude(&dir, &w)?,    };
@@ -62,9 +66,9 @@ pub fn run(provider: Provider, dir: PathBuf, w: Wait) -> Result<(String, String)
 fn listeners(port: u16) -> Result<Vec<TcpListener>, String> {
     let v4 = TcpListener::bind(("127.0.0.1", port)).map_err(|_| {
         if port == 1455 {
-            "1455 portu meşgul — açık bir `codex login` varsa kapatıp tekrar dene".to_string()
+            t("lg_port_busy").to_string()
         } else {
-            "Yerel port açılamadı".to_string()
+            t("lg_port").to_string()
         }
     })?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
@@ -101,9 +105,9 @@ fn codex(dir: &Path, w: &Wait) -> Result<String, String> {
     let t: Value = match res {
         Ok(r) => r.into_json().map_err(|e| e.to_string())?,
         Err(ureq::Error::Status(c, r)) => {
-            return Err(format!("Token alınamadı (HTTP {c}): {}", r.into_string().unwrap_or_default()))
+            return Err(format!("{} (HTTP {c}): {}", t("lg_token"), r.into_string().unwrap_or_default()))
         }
-        Err(e) => return Err(format!("Bağlantı hatası: {e}")),
+        Err(e) => return Err(tf("err_conn", e)),
     };
     let id_token = t["id_token"].as_str().unwrap_or_default();
     let claims = jwt_claims(id_token).unwrap_or(Value::Null);
@@ -154,7 +158,7 @@ fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
         "state": state,
     });
     let t = call(agent().post(CL_TOKEN), Some(&body)).map_err(|e| match e {
-        HttpErr::Status(c, m) => format!("Token alınamadı (HTTP {c}): {m}"),
+        HttpErr::Status(c, m) => format!("{} (HTTP {c}): {m}", t("lg_token")),
         e => describe(e),
     })?;
     let access = t["access_token"].as_str().ok_or("Token yanıtı hatalı")?.to_string();
@@ -201,12 +205,13 @@ fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
 fn check_callback(q: &HashMap<String, String>, state: &str) -> Result<String, String> {
     if let Some(e) = q.get("error") {
         return Err(format!(
-            "Giriş reddedildi: {}",
+            "{}: {}",
+            t("lg_denied"),
             q.get("error_description").unwrap_or(e)
         ));
     }
     if q.get("state").map(String::as_str) != Some(state) {
-        return Err("Güvenlik kontrolü (state) tutmadı, tekrar dene".into());
+        return Err(t("lg_state").into());
     }
     q.get("code").cloned().ok_or_else(|| "Yetki kodu gelmedi".into())
 }
@@ -230,10 +235,10 @@ fn wait_callback(
     let deadline = Instant::now() + Duration::from_secs(600);
     loop {
         if w.cancel.load(Ordering::Relaxed) {
-            return Err("Giriş iptal edildi".into());
+            return Err(CANCELLED.into());
         }
         if Instant::now() > deadline {
-            return Err("Giriş zaman aşımına uğradı (10 dk)".into());
+            return Err(t("lg_timeout").into());
         }
         // URL pasted from the browser's address bar.
         if let Ok(url) = w.pasted.try_recv() {
@@ -279,8 +284,9 @@ fn wait_callback(
                 let html = format!(
                     "<!doctype html><meta charset=utf-8><title>AI Limitleri</title>\
                      <body style=\"font-family:Segoe UI,sans-serif;background:#16171c;color:#e6e8ee;display:grid;place-items:center;height:90vh\">\
-                     <div style=\"text-align:center\"><h2>{}</h2><p style=\"color:#8c91a0\">Bu sekmeyi kapatabilirsin.</p></div>",
-                    if ok { "Giriş tamamlandı ✓" } else { "Giriş tamamlanamadı" }
+                     <div style=\"text-align:center\"><h2>{}</h2><p style=\"color:#8c91a0\">{}</p></div>",
+                    if ok { t("lg_done") } else { t("lg_failed") },
+                    t("lg_close_tab")
                 );
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
