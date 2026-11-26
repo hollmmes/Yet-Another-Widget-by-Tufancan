@@ -353,7 +353,7 @@ impl WidgetApp {
             ui.close();
         }
         let mut c = self.cfg.lock().unwrap();
-        let mut changed = ui.checkbox(&mut c.settings.compact, "Kompakt").changed();
+        let mut changed = ui.checkbox(&mut c.settings.detailed, "Ayrıntılı görünüm").changed();
         if ui.checkbox(&mut c.settings.always_on_top, "Her zaman üstte").changed() {
             set_on_top(ui.ctx(), c.settings.always_on_top);
             changed = true;
@@ -391,23 +391,19 @@ impl WidgetApp {
                 self.login_pill_new(ui, Provider::Claude, "Claude ekle");
             });
         }
-        for (i, acc) in accounts.iter().enumerate() {
-            if i > 0 {
-                if cfg.settings.compact {
-                    ui.add_space(3.0);
-                } else {
+        if cfg.settings.detailed {
+            for (i, acc) in accounts.iter().enumerate() {
+                if i > 0 {
                     ui.add_space(5.0);
                     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, Color32::from_white_alpha(18)));
                     ui.add_space(5.0);
                 }
-            }
-            let st = states.get(&acc.id).cloned().unwrap_or_default();
-            if cfg.settings.compact {
-                self.compact_row(ui, acc, &st, alert);
-            } else {
+                let st = states.get(&acc.id).cloned().unwrap_or_default();
                 self.account_card(ui, acc, &st, alert);
             }
+        } else if !accounts.is_empty() {
+            self.table_view(ui, &accounts, &states, alert);
         }
         if self.pending.is_some() {
             ui.add_space(6.0);
@@ -543,50 +539,160 @@ impl WidgetApp {
         }
     }
 
-    fn compact_row(&mut self, ui: &mut egui::Ui, acc: &Account, st: &AccState, alert: f64) {
-        let needs_login = st.error.as_deref().is_some_and(is_auth_err) && can_login(acc.provider);
-        ui.horizontal(|ui| {
-            let resp = Self::name_label(ui, acc, 13.0, 84.0, true);
-            let (session, weekly) = st.usage.as_ref().map(split_windows).unwrap_or((None, None));
-            match session {
-                Some(w) if !needs_login => {
-                    let u = effective_used(w);
-                    let mut tip = format!("{}: %{u:.0}  ↻ {}", w.label, fmt_reset(w.resets_at));
-                    if let Some(wk) = weekly {
-                        tip += &format!("\nHaftalık kalan %{:.0}  ↻ {}", 100.0 - effective_used(wk), fmt_reset(wk.resets_at));
-                    }
-                    resp.on_hover_text(tip);
-                    let bw = (ui.available_width() - 44.0 - if weekly.is_some() { 56.0 } else { 0.0 }).max(30.0);
-                    bar(ui, bw, 4.0, u, alert);
+    /// One line per account, grouped by service, busiest first:
+    /// `● name  [bar] 32%  2sa53dk   %22`
+    fn table_view(&mut self, ui: &mut egui::Ui, accounts: &[Account], states: &HashMap<String, AccState>, alert: f64) {
+        let mut first = true;
+        for p in Provider::all() {
+            let mut rows: Vec<(&Account, AccState)> = accounts
+                .iter()
+                .filter(|a| a.provider == p)
+                .map(|a| (a, states.get(&a.id).cloned().unwrap_or_default()))
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            // Busiest first; idle accounts sink to the bottom (then by least weekly left).
+            rows.sort_by(|(_, a), (_, b)| {
+                let key = |s: &AccState| {
+                    let (sess, wk) = s.usage.as_ref().map(split_windows).unwrap_or((None, None));
+                    let used = sess.map(effective_used).unwrap_or(-1.0);
+                    let wk_used = wk.map(effective_used).unwrap_or(0.0);
+                    (used < 0.5, -used, -wk_used)
+                };
+                key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
+            });
+
+            if !first {
+                ui.add_space(6.0);
+            }
+            // Group header (+ column titles on the first one).
+            ui.horizontal(|ui| {
+                let group = match p {
+                    Provider::Claude => "CLAUDE",
+                    Provider::Codex => "CHATGPT",
+                    Provider::Google => "GOOGLE",
+                };
+                ui.label(RichText::new(group).size(10.0).strong().color(provider_color(p).gamma_multiply(0.85)));
+                if first {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if let Some(wk) = weekly {
-                            let wu = effective_used(wk);
-                            ui.add_sized(
-                                [50.0, 14.0],
-                                egui::Label::new(
-                                    RichText::new(format!("H %{:.0}", 100.0 - wu))
-                                        .size(11.0)
-                                        .color(if wu >= alert - 20.0 { pct_color(wu, alert) } else { DIM }),
-                                ),
-                            )
+                        cell(ui, COL_WEEK, true, RichText::new("HAFTA").size(9.5).color(DIM))
                             .on_hover_text("Haftalık kalan");
-                        }
-                        ui.label(RichText::new(format!("{u:.0}%")).size(13.0).strong().color(pct_color(u, alert)));
+                        let w = COL_PCT + COL_RESET + ui.spacing().item_spacing.x;
+                        cell(ui, w, false, RichText::new("5 SAAT").size(9.5).color(DIM))
+                            .on_hover_text("5 saatlik kullanım · sıfırlanmaya kalan");
                     });
                 }
-                _ => {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if needs_login {
-                            self.login_pill(ui, acc.provider, Some(acc.id.clone()));
-                        } else if let Some(e) = &st.error {
-                            ui.label(RichText::new("⚠").color(DIM)).on_hover_text(e);
+            });
+            first = false;
+            for (acc, st) in rows {
+                self.table_row(ui, acc, &st, alert);
+            }
+        }
+
+        // Footer: last refresh time.
+        let latest = states.values().filter_map(|s| s.updated).max();
+        let loading = states.values().any(|s| s.loading);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if loading {
+                    ui.add(egui::Spinner::new().size(9.0));
+                } else if let Some(t) = latest {
+                    ui.label(RichText::new(format!("↻ {}", t.format("%H:%M"))).size(9.5).color(DIM))
+                        .on_hover_text("Son güncelleme");
+                }
+            });
+        });
+    }
+
+    fn table_row(&mut self, ui: &mut egui::Ui, acc: &Account, st: &AccState, alert: f64) {
+        let needs_login = st.error.as_deref().is_some_and(is_auth_err) && can_login(acc.provider);
+        let (session, weekly) = st.usage.as_ref().map(split_windows).unwrap_or((None, None));
+        let used = session.map(effective_used);
+        let idle = used.is_some_and(|u| u < 0.5);
+
+        let row = ui.horizontal(|ui| {
+            ui.set_min_height(20.0);
+            let (r, _) = ui.allocate_exact_size(egui::vec2(7.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.0, provider_color(acc.provider).gamma_multiply(if idle { 0.5 } else { 1.0 }));
+            cell(ui, COL_NAME, false, RichText::new(&acc.name).size(13.0).color(if idle { DIM } else { NAME }));
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if needs_login {
+                    self.login_pill(ui, acc.provider, Some(acc.id.clone()));
+                    return;
+                }
+                // HAFTA: weekly left
+                match weekly {
+                    Some(wk) => {
+                        let left = (100.0 - effective_used(wk)).max(0.0);
+                        let c = if left < 10.0 {
+                            Color32::from_rgb(255, 110, 100)
+                        } else if left < 30.0 {
+                            Color32::from_rgb(250, 200, 110)
+                        } else if idle {
+                            DIM
                         } else {
-                            ui.add(egui::Spinner::new().size(10.0));
-                        }
-                    });
+                            NAME
+                        };
+                        cell(ui, COL_WEEK, true, RichText::new(format!("%{left:.0}")).size(12.0).color(c));
+                    }
+                    None => {
+                        cell(ui, COL_WEEK, true, RichText::new("—").size(12.0).color(DIM));
+                    }
+                }
+                match (session, used) {
+                    (Some(w), Some(u)) => {
+                        let reset = if idle { "—".to_string() } else { fmt_reset(w.resets_at) };
+                        cell(ui, COL_RESET, true, RichText::new(reset).size(11.0).color(DIM));
+                        cell(
+                            ui,
+                            COL_PCT,
+                            true,
+                            RichText::new(format!("{u:.0}%")).size(13.0).strong().color(if idle { DIM } else { pct_color(u, alert) }),
+                        );
+                        let w = ui.available_width().max(20.0);
+                        bar(ui, w, 4.0, u, alert);
+                    }
+                    _ => {
+                        let (t, c) = match &st.error {
+                            Some(e) => (format!("⚠ {}", short_err(e)), Color32::from_rgb(250, 190, 100)),
+                            None => ("yükleniyor…".into(), DIM),
+                        };
+                        ui.add(egui::Label::new(RichText::new(t).size(11.0).color(c)).truncate());
+                    }
+                }
+                if st.error.is_some() && st.usage.is_some() {
+                    ui.label(RichText::new("⚠").size(11.0).color(Color32::from_rgb(250, 190, 100)));
+                }
+            });
+        });
+
+        // Details on hover.
+        let mut tip = acc.name.clone();
+        if let Some(u) = &st.usage {
+            tip += &format!("\n{}{}", acc.provider.label(), u.plan.as_ref().map(|p| format!(" · {p}")).unwrap_or_default());
+            if let Some(e) = &u.email {
+                tip += &format!("\n{e}");
+            }
+            tip += "\n";
+            for w in &u.windows {
+                let wu = effective_used(w);
+                if is_weekly(w) {
+                    tip += &format!("\n{}: kalan %{:.0} (kullanılan %{wu:.0})  ↻ {}", w.label, 100.0 - wu, fmt_reset(w.resets_at));
+                } else {
+                    tip += &format!("\n{}: %{wu:.0}  ↻ {}", w.label, fmt_reset(w.resets_at));
                 }
             }
-        });
+            if let Some(t) = st.updated {
+                tip += &format!("\n\nGüncellendi: {}", t.format("%H:%M"));
+            }
+        }
+        if let Some(e) = &st.error {
+            tip += &format!("\n⚠ {e}");
+        }
+        row.response.on_hover_text(tip);
     }
 
     // ---------------------------------------------------------------- settings
@@ -674,7 +780,7 @@ impl WidgetApp {
                 ui.add(egui::Slider::new(&mut s.refresh_secs, 60..=900).text("sn yenileme"));
                 ui.add(egui::Slider::new(&mut s.alert_pct, 50.0..=100.0).text("% uyarı eşiği"));
                 ui.checkbox(&mut s.always_on_top, "Her zaman üstte");
-                ui.checkbox(&mut s.compact, "Kompakt görünüm");
+                ui.checkbox(&mut s.detailed, "Ayrıntılı kart görünümü (widget'a çift tıklayınca da değişir)");
                 ui.checkbox(&mut self.autostart, "Windows açılışında başlat");
 
                 ui.add_space(8.0);
@@ -806,6 +912,21 @@ fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&
 
 fn short_err(e: &str) -> String {
     if is_auth_err(e) { "Giriş gerekli".into() } else { e.chars().take(90).collect() }
+}
+
+const COL_NAME: f32 = 92.0;
+const COL_PCT: f32 = 36.0;
+const COL_RESET: f32 = 54.0;
+const COL_WEEK: f32 = 36.0;
+
+/// Fixed-width table cell.
+fn cell(ui: &mut egui::Ui, w: f32, right: bool, t: RichText) -> egui::Response {
+    let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
+    ui.allocate_ui_with_layout(egui::vec2(w, 18.0), layout, |ui| {
+        ui.set_min_width(w);
+        ui.add(egui::Label::new(t).truncate())
+    })
+    .inner
 }
 
 fn section(ui: &mut egui::Ui, t: &str) {
@@ -1064,7 +1185,13 @@ impl eframe::App for WidgetApp {
         self.poll_logins();
         let settings = self.cfg.lock().unwrap().settings.clone();
         let editing = self.draft.is_some();
-        let width = if editing { settings.width.max(400.0) } else { settings.width };
+        let width = if editing {
+            settings.width.max(400.0)
+        } else if settings.detailed {
+            settings.width
+        } else {
+            settings.width.max(340.0) // the table needs room for its columns
+        };
         // The acrylic accent provides the tint; only the settings page gets extra darkening.
         let alpha = if editing { 150 } else { 0 };
         let hovered = ctx.input(|i| i.pointer.has_pointer());
@@ -1083,7 +1210,7 @@ impl eframe::App for WidgetApp {
                 }
                 if bg.double_clicked() && !editing {
                     let mut c = self.cfg.lock().unwrap();
-                    c.settings.compact = !c.settings.compact;
+                    c.settings.detailed = !c.settings.detailed;
                     c.save();
                 }
                 bg.context_menu(|ui| self.context_menu(ui));

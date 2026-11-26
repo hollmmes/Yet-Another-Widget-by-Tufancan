@@ -52,7 +52,8 @@ pub struct Settings {
     #[serde(default = "default_opacity")]
     pub opacity: f32,
     #[serde(default)]
-    pub compact: bool,
+    /// false = one-line table (default), true = detailed cards.
+    pub detailed: bool,
     #[serde(default)]
     pub pos: Option<[f32; 2]>,
     #[serde(default = "default_width")]
@@ -67,7 +68,7 @@ impl Default for Settings {
             refresh_secs: default_refresh(),
             always_on_top: true,
             opacity: default_opacity(),
-            compact: false,
+            detailed: false,
             pos: None,
             width: default_width(),
             alert_pct: default_alert(),

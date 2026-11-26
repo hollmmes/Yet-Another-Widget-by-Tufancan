@@ -8,11 +8,13 @@ Windows uygulaması. Rust ile yazıldı (egui/eframe).
 Claude, ChatGPT (Codex) and Google AI subscriptions.*
 
 ## Özellikler
-- Her hesap için: plan (Pro/Max/Team…), saatlik kullanım çubuğu + sıfırlanmaya kalan süre, haftalık **kalan** yüzde.
-- Claude'da Opus / Sonnet haftalık limitleri de görünür.
+- **Tablo görünümü (varsayılan):** her hesap tek satır — 5 saatlik çubuk + yüzde + sıfırlanmaya kalan süre, haftalık **kalan** yüzde.
+  Hesaplar servise göre gruplanır, en çok kullanılan üstte; boştaki hesaplar soluk ve altta. Ayrıntılar satırın üzerine gelince.
+- **Ayrıntılı görünüm:** widget'a çift tıkla — plan, e-posta, Claude'da Opus / Sonnet haftalık limitleri.
+- Haftalık kalan %30'un altında sarı, %10'un altında kırmızı.
 - **Tek tuşla giriş:** ➕ → "ChatGPT hesabı ekle" / "Claude hesabı ekle" → tarayıcıda giriş yap → hesap eklenir.
 - Aynı servisten sınırsız hesap (ör. birden çok ChatGPT hesabı).
-- Buğulu cam (acrylic), her zaman üstte, sürükle-bırak, çift tıkla kompakt görünüm, sağ tık menüsü.
+- Buğulu cam (acrylic), her zaman üstte, sürükle-bırak, sağ tık menüsü.
 - Süresi dolan oturumları otomatik yeniler.
 - **Otomatik güncelleme:** yeni sürüm çıkınca widget'ta "⬆ güncelle" butonu çıkar; indirir, SHA-256 ile doğrular ve yeniden başlar.
 - Windows açılışında başlatma seçeneği.
