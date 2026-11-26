@@ -160,6 +160,7 @@ impl WidgetApp {
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(36);
         cc.egui_ctx.set_global_style(style);
 
+        std::thread::spawn(fix_autostart_path);
         let config = Config::load();
         apply_glass(cc, config.settings.opacity);
         let hwnd = hwnd_of(cc);
@@ -1017,10 +1018,32 @@ fn autostart_enabled() -> bool {
     reg(&["query", RUN_KEY, "/v", RUN_NAME])
 }
 
+/// If start-with-Windows is on but points at another exe (the app was moved or renamed),
+/// point it at this one.
+pub fn fix_autostart_path() {
+    use std::os::windows::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(out) = std::process::Command::new("reg")
+        .args(["query", RUN_KEY, "/v", RUN_NAME])
+        .creation_flags(0x0800_0000)
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    if out.status.success() && !text.contains(&exe.display().to_string().to_lowercase()) {
+        set_autostart_force(true);
+    }
+}
+
 fn set_autostart(on: bool) {
     if on == autostart_enabled() {
         return;
     }
+    set_autostart_force(on);
+}
+
+fn set_autostart_force(on: bool) {
     if on {
         if let Ok(exe) = std::env::current_exe() {
             let v = format!("\"{}\"", exe.display());
