@@ -1,6 +1,6 @@
 [package]
 name = "ai-kullanim-takip"
-version = "0.5.1"
+version = "0.6.1"
 edition = "2024"
 description = "Claude ve ChatGPT aboneliklerinin saatlik/haftalık limitlerini gösteren Windows masaüstü widget'ı"
 repository = "https://github.com/hollmmes/ai-kullanim-takip"

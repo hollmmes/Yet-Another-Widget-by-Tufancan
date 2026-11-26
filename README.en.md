@@ -41,6 +41,7 @@ With Rust installed: `cargo install --git https://github.com/hollmmes/ai-kullani
 | ➖ **Minimize** | To the tray or the taskbar |
 | 🔑 **One-click sign-in** | You never type a password into the app — sign-in happens in your browser |
 | ↕️ **Your own order** | Drag accounts in settings to reorder |
+| 🟢 **Active account badge** | A **CLI** badge marks the account currently signed in to the Codex CLI or Claude Code |
 | 🌍 **6 languages** | Türkçe, English, 中文, Русский, Español, Deutsch |
 | ⬆️ **Auto-update** | One click when a new version is out (SHA-256 verified) |
 | 🚀 **Start with Windows** | Optional |

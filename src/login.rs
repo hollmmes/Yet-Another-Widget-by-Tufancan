@@ -22,8 +22,15 @@ pub struct Outcome {
     pub provider: Provider,
     /// Account to update; None = create a new one.
     pub target: Option<String>,
-    /// Ok((folder, email))
-    pub result: Result<(String, String), String>,
+    pub result: Result<Done, String>,
+}
+
+/// A finished login: where it was saved, who it is, and the account's identity
+/// ("user|workspace" for ChatGPT, "account|organization" for Claude).
+pub struct Done {
+    pub dir: String,
+    pub email: String,
+    pub identity: Option<String>,
 }
 
 // ChatGPT / Codex
@@ -53,12 +60,13 @@ pub struct Wait {
     pub pasted: std::sync::mpsc::Receiver<String>,
 }
 
-pub fn run(provider: Provider, dir: PathBuf, w: Wait) -> Result<(String, String), String> {
+pub fn run(provider: Provider, dir: PathBuf, w: Wait) -> Result<Done, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", t("lg_folder")))?;
-    let email = match provider {
+    let (email, identity) = match provider {
         Provider::Codex => codex(&dir, &w)?,
-        Provider::Claude => claude(&dir, &w)?,    };
-    Ok((dir.display().to_string(), email))
+        Provider::Claude => claude(&dir, &w)?,
+    };
+    Ok(Done { dir: dir.display().to_string(), email, identity })
 }
 
 /// Listens on 127.0.0.1 and, when possible, on [::1] with the same port ("localhost" may
@@ -79,7 +87,7 @@ fn listeners(port: u16) -> Result<Vec<TcpListener>, String> {
     Ok(v)
 }
 
-fn codex(dir: &Path, w: &Wait) -> Result<String, String> {
+fn codex(dir: &Path, w: &Wait) -> Result<(String, Option<String>), String> {
     let listener = listeners(1455)?;
     let (verifier, challenge) = pkce();
     let state = rand_b64(32);
@@ -129,10 +137,10 @@ fn codex(dir: &Path, w: &Wait) -> Result<String, String> {
     if !cfg.exists() {
         let _ = std::fs::write(cfg, "cli_auth_credentials_store = \"file\"\n");
     }
-    Ok(email)
+    Ok((email, crate::providers::codex::file_identity(&auth)))
 }
 
-fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
+fn claude(dir: &Path, w: &Wait) -> Result<(String, Option<String>), String> {
     let listener = listeners(0)?;
     let port = listener[0].local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://localhost:{port}/callback");
@@ -163,6 +171,8 @@ fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
     })?;
     let access = t["access_token"].as_str().ok_or("Token yanıtı hatalı")?.to_string();
     let mut email = t["account"]["email_address"].as_str().unwrap_or("").to_string();
+    let mut acc_uuid = t["account"]["uuid"].as_str().unwrap_or("").to_string();
+    let mut org_uuid = t["organization"]["uuid"].as_str().unwrap_or("").to_string();
 
     // Plan + email from the profile endpoint (best effort).
     let mut sub = Value::Null;
@@ -175,6 +185,12 @@ fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
     ) {
         if email.is_empty() {
             email = p["account"]["email"].as_str().unwrap_or("").to_string();
+        }
+        if acc_uuid.is_empty() {
+            acc_uuid = p["account"]["uuid"].as_str().unwrap_or("").to_string();
+        }
+        if org_uuid.is_empty() {
+            org_uuid = p["organization"]["uuid"].as_str().unwrap_or("").to_string();
         }
         sub = if p["account"]["has_claude_max"].as_bool() == Some(true) {
             json!("max")
@@ -198,8 +214,12 @@ fn claude(dir: &Path, w: &Wait) -> Result<String, String> {
         "scopes": t["scope"].as_str().unwrap_or(CL_SCOPES).split(' ').collect::<Vec<_>>(),
         "subscriptionType": sub,
     });
+    let identity = (!acc_uuid.is_empty()).then(|| format!("{acc_uuid}|{org_uuid}"));
+    if identity.is_some() {
+        file["aiwAccount"] = json!({ "accountUuid": acc_uuid, "organizationUuid": org_uuid });
+    }
     write_json(&path, &file)?;
-    Ok(if email.is_empty() { "Claude".into() } else { email })
+    Ok((if email.is_empty() { "Claude".into() } else { email }, identity))
 }
 
 fn check_callback(q: &HashMap<String, String>, state: &str) -> Result<String, String> {

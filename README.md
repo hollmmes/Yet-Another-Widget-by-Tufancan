@@ -41,6 +41,7 @@ Rust kuruluysa: `cargo install --git https://github.com/hollmmes/ai-kullanim-tak
 | ➖ **Simge durumuna küçült** | Tepsiye ya da görev çubuğuna küçülür |
 | 🔑 **Tek tıkla giriş** | Şifre uygulamaya girilmez, giriş tarayıcıda yapılır |
 | ↕️ **Kendi sıran** | Ayarlarda hesapları sürükleyerek sırala |
+| 🟢 **Aktif hesap rozeti** | Codex CLI ya da Claude Code'da şu an açık olan hesabın yanında **CLI** rozeti |
 | 🌍 **6 dil** | Türkçe, English, 中文, Русский, Español, Deutsch |
 | ⬆️ **Otomatik güncelleme** | Yeni sürüm çıkınca tek tıkla güncellenir (SHA-256 doğrulamalı) |
 | 🚀 **Windows ile başlat** | İstersen açılışta kendiliğinden gelir |

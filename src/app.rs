@@ -62,6 +62,24 @@ pub struct WidgetApp {
     shot: Option<(std::path::PathBuf, Instant, bool)>,
     /// `--demo --desktop`: widget drawn on a sample desktop (README images).
     scene: Option<demo::Scene>,
+    /// Identities currently signed in to the Codex CLI / Claude Code.
+    cli: Arc<Mutex<CliIds>>,
+}
+
+#[derive(Default, Clone)]
+pub struct CliIds {
+    pub codex: Option<String>,
+    pub claude: Option<String>,
+}
+
+impl CliIds {
+    fn is_active(&self, a: &Account) -> bool {
+        let cur = match a.provider {
+            Provider::Codex => &self.codex,
+            Provider::Claude => &self.claude,
+        };
+        a.identity.is_some() && *cur == a.identity
+    }
 }
 
 #[derive(Clone)]
@@ -170,8 +188,13 @@ impl WidgetApp {
         let cfg = Arc::new(Mutex::new(config));
         let states: States = Arc::new(Mutex::new(if demo { demo::states() } else { HashMap::new() }));
         let (tx, rx) = mpsc::channel::<()>();
+        let cli = Arc::new(Mutex::new(if demo {
+            CliIds { codex: Some("demo|2".into()), claude: Some("demo|0".into()) }
+        } else {
+            CliIds::default()
+        }));
         if !demo {
-            spawn_worker(cc.egui_ctx.clone(), cfg.clone(), states.clone(), rx);
+            spawn_worker(cc.egui_ctx.clone(), cfg.clone(), states.clone(), cli.clone(), rx);
         }
         let (tray_tx, tray_rx) = mpsc::channel();
         tray::init(tray_tx, cc.egui_ctx.clone());
@@ -218,6 +241,7 @@ impl WidgetApp {
             demo,
             shot,
             scene: (demo && args.iter().any(|a| a == "--desktop")).then(|| demo::Scene::new(&cc.egui_ctx)),
+            cli,
         };
         // `--settings [hesaplar|gorunum|hakkinda]` opens the settings page right away.
         if let Some(i) = args.iter().position(|a| a == "--settings") {
@@ -415,13 +439,15 @@ impl WidgetApp {
         while let Ok(o) = self.login_rx.try_recv() {
             self.pending = None;
             match o.result {
-                Ok((dir, email)) => {
+                Ok(done) => {
+                    let (dir, email) = (done.dir.clone(), done.email.clone());
                     let mut c = self.cfg.lock().unwrap();
-                    apply_login(&mut c.accounts, o.provider, o.target.as_deref(), &dir, &email);
+                    apply_login(&mut c.accounts, o.provider, o.target.as_deref(), &done);
                     c.save();
                     if let Some(d) = &mut self.draft {
-                        apply_login(&mut d.accounts, o.provider, o.target.as_deref(), &dir, &email);
+                        apply_login(&mut d.accounts, o.provider, o.target.as_deref(), &done);
                     }
+                    let _ = &dir;
                     drop(c);
                     self.toast = Some((tf("connected", &email), false, Instant::now()));
                     self.refresh();
@@ -662,6 +688,9 @@ impl WidgetApp {
                     .inner_margin(Margin::symmetric(5, 0))
                     .show(ui, |ui| ui.label(RichText::new(p).size(10.0).strong().color(c)));
             }
+            if self.cli.lock().unwrap().is_active(acc) {
+                cli_badge(ui, acc.provider);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if needs_login {
                     self.login_pill(ui, acc.provider, Some(acc.id.clone()));
@@ -800,12 +829,20 @@ impl WidgetApp {
         let (session, weekly) = st.usage.as_ref().map(split_windows).unwrap_or((None, None));
         let used = session.map(effective_used);
         let idle = used.is_some_and(|u| u < 0.5);
+        let active = self.cli.lock().unwrap().is_active(acc);
 
         let row = ui.horizontal(|ui| {
             ui.set_min_height(20.0);
             let (r, _) = ui.allocate_exact_size(egui::vec2(7.0, 14.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 3.0, provider_color(acc.provider).gamma_multiply(if idle { 0.5 } else { 1.0 }));
-            cell(ui, COL_NAME, false, RichText::new(&acc.name).size(13.0).color(if idle { DIM } else { NAME }));
+            if active {
+                cell(ui, COL_NAME - 28.0, false, RichText::new(&acc.name).size(13.0).color(if idle { DIM } else { NAME }));
+                ui.allocate_ui_with_layout(egui::vec2(24.0, 18.0), Layout::left_to_right(Align::Center), |ui| {
+                    cli_badge(ui, acc.provider);
+                });
+            } else {
+                cell(ui, COL_NAME, false, RichText::new(&acc.name).size(13.0).color(if idle { DIM } else { NAME }));
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if needs_login {
@@ -944,6 +981,7 @@ impl WidgetApp {
         let mut relogin = None;
         let mut moved: Option<(usize, usize)> = None;
         let dups = duplicates(&draft.accounts);
+        let cli = self.cli.lock().unwrap().clone();
         let n = draft.accounts.len();
         for i in 0..n {
             let a = &mut draft.accounts[i];
@@ -979,8 +1017,8 @@ impl WidgetApp {
                             }
                         }
                         ui.add(egui::Label::new(RichText::new(sub).size(10.5).color(DIM)).truncate());
-                        if matches!(a.source, Source::Default) {
-                            ui.label(RichText::new(tr("src_cli")).size(10.0).color(Color32::from_rgb(250, 190, 100)));
+                        if cli.is_active(a) {
+                            ui.horizontal(|ui| cli_badge(ui, a.provider));
                         }
                         if let Some(other) = dups.get(&a.id) {
                             ui.label(RichText::new(format!("⧉ {}", tf("dup_of", other))).size(10.0).color(Color32::from_rgb(250, 190, 100)))
@@ -1195,31 +1233,58 @@ impl WidgetApp {
     }
 }
 
-fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&str>, dir: &str, email: &str) {
-    let source = Source::Dir { path: dir.to_string() };
+fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&str>, done: &login::Done) {
+    let source = Source::Dir { path: done.dir.clone() };
+    let email = done.email.as_str();
     if let Some(a) = target.and_then(|id| accounts.iter_mut().find(|a| a.id == id)) {
         a.source = source;
-        a.identity = None;
+        a.identity = done.identity.clone();
         if matches!(a.name.as_str(), "Claude" | "ChatGPT" | "ChatGPT / Codex") || a.name.is_empty() {
             a.name = email.to_string();
         }
         a.enabled = true;
         return;
     }
-    // Same email already added with this provider → just point it at the new login.
-    if let Some(a) = accounts.iter_mut().find(|a| a.provider == provider && a.name == email) {
+    // The exact same account (user + workspace) is already in the list → refresh its login
+    // instead of adding a duplicate. (Matching by email would mix up e.g. Plus and Team
+    // workspaces of the same person.)
+    if let Some(a) = accounts
+        .iter_mut()
+        .find(|a| a.provider == provider && done.identity.is_some() && a.identity == done.identity)
+    {
         a.source = source;
-        a.identity = None;
+        a.enabled = true;
         return;
     }
-    accounts.push(Account { id: new_id(), name: email.to_string(), provider, source, enabled: true, identity: None });
+    accounts.push(Account {
+        id: new_id(),
+        name: email.to_string(),
+        provider,
+        source,
+        enabled: true,
+        identity: done.identity.clone(),
+    });
+}
+
+/// Small "CLI" badge for the account that is currently signed in to the Codex CLI / Claude Code.
+fn cli_badge(ui: &mut egui::Ui, p: Provider) {
+    egui::Frame::NONE
+        .fill(Color32::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), 40))
+        .corner_radius(4)
+        .inner_margin(Margin::symmetric(4, 0))
+        .show(ui, |ui| ui.label(RichText::new(tr("cli_badge")).size(9.0).strong().color(ACCENT)))
+        .response
+        .on_hover_text(match p {
+            Provider::Codex => tr("cli_active_codex"),
+            Provider::Claude => tr("cli_active_claude"),
+        });
 }
 
 fn short_err(e: &str) -> String {
     if is_auth_err(e) { tr("login_needed").into() } else { providers::err_text(e).chars().take(90).collect() }
 }
 
-const COL_NAME: f32 = 92.0;
+const COL_NAME: f32 = 106.0;
 const COL_PCT: f32 = 36.0;
 const COL_RESET: f32 = 54.0;
 const COL_WEEK: f32 = 36.0;
@@ -1388,8 +1453,12 @@ fn duplicates(accounts: &[Account]) -> HashMap<String, String> {
     out
 }
 
-fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, rx: Receiver<()>) {
+fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli: Arc<Mutex<CliIds>>, rx: Receiver<()>) {
     std::thread::spawn(move || loop {
+        *cli.lock().unwrap() = CliIds {
+            codex: providers::codex::cli_identity(),
+            claude: providers::claude::cli_identity(),
+        };
         let (accounts, secs) = {
             let c = cfg.lock().unwrap();
             (c.accounts.clone(), c.settings.refresh_secs.max(60))

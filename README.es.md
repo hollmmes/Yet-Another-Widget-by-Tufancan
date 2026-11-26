@@ -40,6 +40,7 @@ Con Rust instalado: `cargo install --git https://github.com/hollmmes/ai-kullanim
 | ➖ **Minimizar** | A la bandeja o a la barra de tareas |
 | 🔑 **Inicio de sesión en un clic** | Nunca escribes la contraseña en la app: se inicia sesión en el navegador |
 | ↕️ **Tu propio orden** | Arrastra las cuentas en los ajustes |
+| 🟢 **Insignia de cuenta activa** | Una insignia **CLI** marca la cuenta con sesión abierta en Codex CLI o Claude Code |
 | 🌍 **6 idiomas** | Türkçe, English, 中文, Русский, Español, Deutsch |
 | ⬆️ **Actualización automática** | Con un clic, verificada con SHA-256 |
 | 🚀 **Iniciar con Windows** | Opcional |

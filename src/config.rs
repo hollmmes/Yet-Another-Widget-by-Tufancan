@@ -153,33 +153,30 @@ impl Config {
                 if let Some(arr) = v.get_mut("accounts").and_then(|a| a.as_array_mut()) {
                     arr.retain(|a| matches!(a["provider"].as_str(), Some("claude" | "codex")));
                 }
-                if let Ok(c) = serde_json::from_value::<Config>(v) {
+                if let Ok(mut c) = serde_json::from_value::<Config>(v) {
+                    // Accounts used to be able to follow the CLI's sign-in ("default" source), which
+                    // silently switched users. Now every account has its own login: turn old ones
+                    // into an empty folder so they ask to sign in.
+                    let mut changed = false;
+                    for a in c.accounts.iter_mut().filter(|a| matches!(a.source, Source::Default)) {
+                        let slug = if a.provider == Provider::Claude { "claude" } else { "chatgpt" };
+                        let dir = app_dir().join("accounts").join(format!("{slug}-{}", new_id()));
+                        a.source = Source::Dir { path: dir.display().to_string() };
+                        a.identity = None;
+                        changed = true;
+                    }
+                    if changed {
+                        c.save();
+                    }
                     return c;
                 }
             }
             // Never silently overwrite a config we couldn't read: keep a copy.
             let _ = std::fs::copy(config_path(), config_path().with_extension("bad.json"));
         }
-        // First run: add the default CLI logins.
+        // First run: no accounts yet — the widget offers "Add ChatGPT / Add Claude".
         let c = Config {
-            accounts: vec![
-                Account {
-                    id: new_id() + "c",
-                    name: "Claude".into(),
-                    provider: Provider::Claude,
-                    source: Source::Default,
-                    enabled: true,
-                    identity: None,
-                },
-                Account {
-                    id: new_id() + "o",
-                    name: "ChatGPT".into(),
-                    provider: Provider::Codex,
-                    source: Source::Default,
-                    enabled: true,
-                    identity: None,
-                },
-            ],
+            accounts: Vec::new(),
             settings: Settings::default(),
             readonly: false,
         };

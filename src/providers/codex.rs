@@ -49,6 +49,26 @@ pub fn fetch(src: &Source) -> Result<Usage, String> {
     }
 }
 
+/// "user|workspace" of an auth.json (ours or the Codex CLI's).
+pub fn file_identity(file: &Value) -> Option<String> {
+    let c = jwt_claims(file["tokens"]["id_token"].as_str()?)?;
+    let auth = &c["https://api.openai.com/auth"];
+    let user = auth["chatgpt_user_id"].as_str().or(auth["user_id"].as_str())?;
+    let ws = file["tokens"]["account_id"].as_str().or(auth["chatgpt_account_id"].as_str()).unwrap_or_default();
+    Some(format!("{user}|{ws}"))
+}
+
+/// Identity of the account currently signed in to the Codex CLI.
+pub fn cli_identity() -> Option<String> {
+    let dir = std::env::var("CODEX_HOME")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(".codex"));
+    let s = std::fs::read_to_string(dir.join("auth.json")).ok()?;
+    file_identity(&serde_json::from_str(&s).ok()?)
+}
+
 /// Email + plan from the id_token claims.
 fn identity(file: &Value) -> Usage {
     let mut u = Usage::default();

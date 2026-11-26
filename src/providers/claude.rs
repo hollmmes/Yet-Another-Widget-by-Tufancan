@@ -48,13 +48,61 @@ pub fn fetch(src: &Source) -> Result<Usage, String> {
         refreshed = true;
     }
 
-    match get_usage(&token, plan.clone()) {
+    let res = match get_usage(&token, plan.clone()) {
         Err(HttpErr::Status(401, _)) if !refreshed => {
-            let t = refresh(&path, &mut file)?;
-            get_usage(&t, plan).map_err(describe)
+            token = refresh(&path, &mut file)?;
+            get_usage(&token, plan).map_err(describe)
         }
         r => r.map_err(describe),
+    };
+    let mut u = res?;
+    u.identity = identity(&path, &mut file, &token);
+    Ok(u)
+}
+
+fn id_of(v: &Value) -> Option<String> {
+    let acc = v["accountUuid"].as_str().filter(|s| !s.is_empty())?;
+    Some(format!("{acc}|{}", v["organizationUuid"].as_str().unwrap_or_default()))
+}
+
+/// "account|organization" for this login; looked up once via the profile endpoint and
+/// remembered in the credentials file.
+fn identity(path: &std::path::Path, file: &mut Value, token: &str) -> Option<String> {
+    if let Some(id) = id_of(&file["aiwAccount"]) {
+        return Some(id);
     }
+    let p = call(
+        agent()
+            .get("https://api.anthropic.com/api/oauth/profile")
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("anthropic-beta", "oauth-2025-04-20"),
+        None,
+    )
+    .ok()?;
+    let v = json!({
+        "accountUuid": p["account"]["uuid"].as_str()?,
+        "organizationUuid": p["organization"]["uuid"].as_str().unwrap_or_default(),
+    });
+    let id = id_of(&v);
+    file["aiwAccount"] = v;
+    let _ = write_json(path, file);
+    id
+}
+
+/// Identity of the account currently signed in to Claude Code (from its `.claude.json`).
+pub fn cli_identity() -> Option<String> {
+    let candidates = match std::env::var("CLAUDE_CONFIG_DIR") {
+        Ok(d) => vec![PathBuf::from(d).join(".claude.json")],
+        Err(_) => vec![home().join(".claude.json"), home().join(".claude").join(".claude.json")],
+    };
+    for f in candidates {
+        let Ok(s) = std::fs::read_to_string(&f) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&s) else { continue };
+        if let Some(id) = id_of(&v["oauthAccount"]) {
+            return Some(id);
+        }
+    }
+    None
 }
 
 fn get_usage(token: &str, plan: Option<String>) -> Result<Usage, HttpErr> {

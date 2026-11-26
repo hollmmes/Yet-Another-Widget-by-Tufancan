@@ -40,6 +40,7 @@ Mit installiertem Rust: `cargo install --git https://github.com/hollmmes/ai-kull
 | ➖ **Minimieren** | In den Infobereich oder die Taskleiste |
 | 🔑 **Anmelden mit einem Klick** | Das Passwort gibst du nie in der App ein – die Anmeldung läuft im Browser |
 | ↕️ **Eigene Reihenfolge** | Konten in den Einstellungen per Ziehen sortieren |
+| 🟢 **Aktives Konto** | Ein **CLI**-Abzeichen markiert das Konto, das gerade in der Codex CLI oder Claude Code angemeldet ist |
 | 🌍 **6 Sprachen** | Türkçe, English, 中文, Русский, Español, Deutsch |
 | ⬆️ **Automatische Updates** | Mit einem Klick, per SHA-256 geprüft |
 | 🚀 **Mit Windows starten** | Optional |
