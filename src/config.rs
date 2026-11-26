@@ -36,6 +36,10 @@ pub struct Account {
     pub source: Source,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// "user|workspace" seen on the first successful fetch. If the login file later belongs to
+    /// someone else (e.g. the CLI switched accounts) the widget refuses to show the wrong data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -165,6 +169,7 @@ impl Config {
                     provider: Provider::Claude,
                     source: Source::Default,
                     enabled: true,
+                    identity: None,
                 },
                 Account {
                     id: new_id() + "o",
@@ -172,6 +177,7 @@ impl Config {
                     provider: Provider::Codex,
                     source: Source::Default,
                     enabled: true,
+                    identity: None,
                 },
             ],
             settings: Settings::default(),

@@ -728,6 +728,7 @@ impl WidgetApp {
     /// `● name  [bar] 32%  2sa53dk   %22`
     fn table_view(&mut self, ui: &mut egui::Ui, accounts: &[Account], states: &HashMap<String, AccState>, alert: f64, by_usage: bool) {
         let mut first = true;
+        let dups = duplicates(accounts);
         // Groups appear in the order their first account has in the settings list.
         let mut groups: Vec<Provider> = Vec::new();
         for a in accounts {
@@ -774,7 +775,7 @@ impl WidgetApp {
             });
             first = false;
             for (acc, st) in rows {
-                self.table_row(ui, acc, &st, alert);
+                self.table_row(ui, acc, &st, alert, dups.get(&acc.id).map(String::as_str));
             }
         }
 
@@ -794,7 +795,7 @@ impl WidgetApp {
         });
     }
 
-    fn table_row(&mut self, ui: &mut egui::Ui, acc: &Account, st: &AccState, alert: f64) {
+    fn table_row(&mut self, ui: &mut egui::Ui, acc: &Account, st: &AccState, alert: f64, dup_of: Option<&str>) {
         let needs_login = st.error.as_deref().is_some_and(is_auth_err) && can_login(acc.provider);
         let (session, weekly) = st.usage.as_ref().map(split_windows).unwrap_or((None, None));
         let used = session.map(effective_used);
@@ -854,6 +855,10 @@ impl WidgetApp {
                 if st.error.is_some() && st.usage.is_some() {
                     ui.label(RichText::new("⚠").size(11.0).color(Color32::from_rgb(250, 190, 100)));
                 }
+                if let Some(other) = dup_of {
+                    ui.label(RichText::new("⧉").size(12.0).color(Color32::from_rgb(250, 190, 100)))
+                        .on_hover_text(format!("{}\n{}", tf("dup_of", other), tr("dup_tip")));
+                }
             });
         });
 
@@ -879,6 +884,9 @@ impl WidgetApp {
         }
         if let Some(e) = &st.error {
             tip += &format!("\n⚠ {}", providers::err_text(e));
+        }
+        if let Some(other) = dup_of {
+            tip += &format!("\n⧉ {}", tf("dup_of", other));
         }
         row.response.on_hover_text(tip);
     }
@@ -935,6 +943,7 @@ impl WidgetApp {
         let mut remove = None;
         let mut relogin = None;
         let mut moved: Option<(usize, usize)> = None;
+        let dups = duplicates(&draft.accounts);
         let n = draft.accounts.len();
         for i in 0..n {
             let a = &mut draft.accounts[i];
@@ -970,6 +979,13 @@ impl WidgetApp {
                             }
                         }
                         ui.add(egui::Label::new(RichText::new(sub).size(10.5).color(DIM)).truncate());
+                        if matches!(a.source, Source::Default) {
+                            ui.label(RichText::new(tr("src_cli")).size(10.0).color(Color32::from_rgb(250, 190, 100)));
+                        }
+                        if let Some(other) = dups.get(&a.id) {
+                            ui.label(RichText::new(format!("⧉ {}", tf("dup_of", other))).size(10.0).color(Color32::from_rgb(250, 190, 100)))
+                                .on_hover_text(tr("dup_tip"));
+                        }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_btn(ui, "🗑", tr("remove_acc")).clicked() {
@@ -1152,6 +1168,10 @@ impl WidgetApp {
     fn commit(&mut self, draft: &mut Config) {
         let mut c = self.cfg.lock().unwrap();
         draft.settings.pos = c.settings.pos;
+        // Identities may have been bound by the worker after the draft was copied.
+        for a in draft.accounts.iter_mut().filter(|a| a.identity.is_none()) {
+            a.identity = c.accounts.iter().find(|b| b.id == a.id).and_then(|b| b.identity.clone());
+        }
         *c = draft.clone();
         c.save();
         drop(c);
@@ -1179,6 +1199,7 @@ fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&
     let source = Source::Dir { path: dir.to_string() };
     if let Some(a) = target.and_then(|id| accounts.iter_mut().find(|a| a.id == id)) {
         a.source = source;
+        a.identity = None;
         if matches!(a.name.as_str(), "Claude" | "ChatGPT" | "ChatGPT / Codex") || a.name.is_empty() {
             a.name = email.to_string();
         }
@@ -1188,9 +1209,10 @@ fn apply_login(accounts: &mut Vec<Account>, provider: Provider, target: Option<&
     // Same email already added with this provider → just point it at the new login.
     if let Some(a) = accounts.iter_mut().find(|a| a.provider == provider && a.name == email) {
         a.source = source;
+        a.identity = None;
         return;
     }
-    accounts.push(Account { id: new_id(), name: email.to_string(), provider, source, enabled: true });
+    accounts.push(Account { id: new_id(), name: email.to_string(), provider, source, enabled: true, identity: None });
 }
 
 fn short_err(e: &str) -> String {
@@ -1337,6 +1359,35 @@ fn check_update(upd: &Arc<Mutex<Upd>>, ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// Binds an account to the identity of its first successful fetch and rejects data that belongs
+/// to someone else afterwards (e.g. a "follow the CLI" account after the CLI switched users).
+fn check_identity(cfg: &Arc<Mutex<Config>>, id: &str, u: Usage) -> Result<Usage, String> {
+    let Some(seen) = u.identity.clone() else { return Ok(u) };
+    let mut c = cfg.lock().unwrap();
+    let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) else { return Ok(u) };
+    match &a.identity {
+        None => {
+            a.identity = Some(seen);
+            c.save();
+            Ok(u)
+        }
+        Some(expected) if *expected == seen => Ok(u),
+        Some(_) => Err(providers::auth_err(tr("err_identity"))),
+    }
+}
+
+/// account id → name of another enabled account with the same identity.
+fn duplicates(accounts: &[Account]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for a in accounts.iter().filter(|a| a.enabled) {
+        let Some(ida) = &a.identity else { continue };
+        if let Some(b) = accounts.iter().find(|b| b.enabled && b.id != a.id && b.identity.as_ref() == Some(ida)) {
+            out.insert(a.id.clone(), b.name.clone());
+        }
+    }
+    out
+}
+
 fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, rx: Receiver<()>) {
     std::thread::spawn(move || loop {
         let (accounts, secs) = {
@@ -1350,8 +1401,9 @@ fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, rx:
                 states.lock().unwrap().entry(acc.id.clone()).or_default().loading = true;
                 let (states, ctx) = (states.clone(), ctx.clone());
                 ctx.request_repaint();
+                let cfg = cfg.clone();
                 std::thread::spawn(move || {
-                    let res = providers::fetch(&acc);
+                    let res = providers::fetch(&acc).and_then(|u| check_identity(&cfg, &acc.id, u));
                     let mut st = states.lock().unwrap();
                     let s = st.entry(acc.id.clone()).or_default();
                     s.loading = false;

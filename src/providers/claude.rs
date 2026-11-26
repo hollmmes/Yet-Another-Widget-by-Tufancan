@@ -82,7 +82,7 @@ fn get_usage(token: &str, plan: Option<String>) -> Result<Usage, HttpErr> {
     if windows.is_empty() {
         return Err(HttpErr::Other(crate::i18n::t("err_no_data").into()));
     }
-    Ok(Usage { windows, plan, email: None })
+    Ok(Usage { windows, plan, email: None, identity: None })
 }
 
 /// Refreshes the OAuth token and writes it back into the same credentials file

@@ -54,6 +54,12 @@ fn identity(file: &Value) -> Usage {
     let mut u = Usage::default();
     if let Some(c) = file["tokens"]["id_token"].as_str().and_then(jwt_claims) {
         u.email = c["email"].as_str().map(String::from);
+        let auth = &c["https://api.openai.com/auth"];
+        let user = auth["chatgpt_user_id"].as_str().or(auth["user_id"].as_str()).unwrap_or_default();
+        let ws = file["tokens"]["account_id"].as_str().or(auth["chatgpt_account_id"].as_str()).unwrap_or_default();
+        if !user.is_empty() {
+            u.identity = Some(format!("{user}|{ws}"));
+        }
         u.plan = c["https://api.openai.com/auth"]["chatgpt_plan_type"]
             .as_str()
             .map(|s| s.to_uppercase());

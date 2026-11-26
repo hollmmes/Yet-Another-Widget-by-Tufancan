@@ -37,6 +37,7 @@ pub fn config(detailed: bool) -> Config {
                 provider: f.provider,
                 source: Source::Default,
                 enabled: true,
+                identity: Some(format!("demo|{i}")),
             })
             .collect(),
         settings: Settings { detailed, width: 340.0, opacity: 0.5, ..Settings::default() },
@@ -62,7 +63,7 @@ pub fn states() -> HashMap<String, AccState> {
                 });
             }
             let st = AccState {
-                usage: Some(Usage { windows, plan: Some(f.plan.into()), email: Some(f.email.into()) }),
+                usage: Some(Usage { windows, plan: Some(f.plan.into()), email: Some(f.email.into()), identity: None }),
                 error: None,
                 updated: Some(Local::now()),
                 loading: false,

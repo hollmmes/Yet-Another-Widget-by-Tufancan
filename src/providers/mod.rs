@@ -62,6 +62,8 @@ pub struct Usage {
     pub windows: Vec<Window>,
     pub plan: Option<String>,
     pub email: Option<String>,
+    /// Who this data belongs to ("user|workspace"), when the login file tells us.
+    pub identity: Option<String>,
 }
 
 pub fn fetch(acc: &Account) -> Result<Usage, String> {
