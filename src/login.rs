@@ -38,9 +38,7 @@ const CL_SCOPES: &str =
 pub fn new_account_dir(p: Provider) -> PathBuf {
     let slug = match p {
         Provider::Claude => "claude",
-        Provider::Codex => "chatgpt",
-        Provider::Google => "google",
-    };
+        Provider::Codex => "chatgpt",    };
     app_dir().join("accounts").join(format!("{slug}-{}", crate::config::new_id()))
 }
 
@@ -55,9 +53,7 @@ pub fn run(provider: Provider, dir: PathBuf, w: Wait) -> Result<(String, String)
     std::fs::create_dir_all(&dir).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
     let email = match provider {
         Provider::Codex => codex(&dir, &w)?,
-        Provider::Claude => claude(&dir, &w)?,
-        Provider::Google => return Err("Google için uygulama içi giriş yok — Antigravity'de giriş yap".into()),
-    };
+        Provider::Claude => claude(&dir, &w)?,    };
     Ok((dir.display().to_string(), email))
 }
 

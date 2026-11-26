@@ -6,19 +6,14 @@ use std::path::PathBuf;
 pub enum Provider {
     Claude,
     Codex,
-    Google,
 }
 
 impl Provider {
     pub fn label(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
-            Provider::Codex => "ChatGPT / Codex",
-            Provider::Google => "Google (Antigravity)",
+            Provider::Codex => "ChatGPT",
         }
-    }
-    pub fn all() -> [Provider; 3] {
-        [Provider::Claude, Provider::Codex, Provider::Google]
     }
 }
 
@@ -60,6 +55,9 @@ pub struct Settings {
     pub width: f32,
     #[serde(default = "default_alert")]
     pub alert_pct: f64,
+    /// false = the order set in settings, true = busiest account first.
+    #[serde(default)]
+    pub sort_by_usage: bool,
 }
 
 impl Default for Settings {
@@ -72,6 +70,7 @@ impl Default for Settings {
             pos: None,
             width: default_width(),
             alert_pct: default_alert(),
+            sort_by_usage: false,
         }
     }
 }
@@ -121,8 +120,14 @@ impl Config {
     pub fn load() -> Config {
         if let Ok(s) = std::fs::read_to_string(config_path()) {
             // Editors (and PowerShell) like to add a UTF-8 BOM.
-            if let Ok(c) = serde_json::from_str::<Config>(s.trim_start_matches('\u{feff}')) {
-                return c;
+            if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(s.trim_start_matches('\u{feff}')) {
+                // Drop accounts of providers this version no longer supports (e.g. old "google").
+                if let Some(arr) = v.get_mut("accounts").and_then(|a| a.as_array_mut()) {
+                    arr.retain(|a| matches!(a["provider"].as_str(), Some("claude" | "codex")));
+                }
+                if let Ok(c) = serde_json::from_value::<Config>(v) {
+                    return c;
+                }
             }
             // Never silently overwrite a config we couldn't read: keep a copy.
             let _ = std::fs::copy(config_path(), config_path().with_extension("bad.json"));

@@ -1,6 +1,5 @@
 pub mod claude;
 pub mod codex;
-pub mod google;
 
 use crate::config::{Account, Provider};
 use chrono::{DateTime, Utc};
@@ -26,9 +25,7 @@ pub struct Usage {
 pub fn fetch(acc: &Account) -> Result<Usage, String> {
     match acc.provider {
         Provider::Claude => claude::fetch(&acc.source),
-        Provider::Codex => codex::fetch(&acc.source),
-        Provider::Google => google::fetch(&acc.source),
-    }
+        Provider::Codex => codex::fetch(&acc.source),    }
 }
 
 pub(crate) fn agent() -> ureq::Agent {

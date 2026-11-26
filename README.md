@@ -1,19 +1,21 @@
 # AI Kullanım Takip
 
-Claude, ChatGPT (Codex) ve Google (Antigravity) aboneliklerinin **saatlik (5 saat)** ve **haftalık**
-limitlerini, birden çok hesap için masaüstünde buğulu cam görünümlü küçük bir widget'ta gösteren
-Windows uygulaması. Rust ile yazıldı (egui/eframe).
+Claude ve ChatGPT (Codex) aboneliklerinin **saatlik (5 saat)** ve **haftalık** limitlerini, birden çok
+hesap için masaüstünde buğulu cam görünümlü küçük bir widget'ta gösteren Windows uygulaması.
+Rust ile yazıldı (egui/eframe).
 
 *A small frosted-glass Windows desktop widget that tracks the 5-hour and weekly usage limits of multiple
-Claude, ChatGPT (Codex) and Google AI subscriptions.*
+Claude and ChatGPT (Codex) subscriptions.*
 
 ## Özellikler
 - **Tablo görünümü (varsayılan):** her hesap tek satır — 5 saatlik çubuk + yüzde + sıfırlanmaya kalan süre, haftalık **kalan** yüzde.
-  Hesaplar servise göre gruplanır, en çok kullanılan üstte; boştaki hesaplar soluk ve altta. Ayrıntılar satırın üzerine gelince.
+  Hesaplar servise göre gruplanır ve ayarlarda belirlediğin sırada durur (istersen "en çok kullanılan önce").
+  Boştaki hesaplar soluk görünür; ayrıntılar satırın üzerine gelince.
 - **Ayrıntılı görünüm:** widget'a çift tıkla — plan, e-posta, Claude'da Opus / Sonnet haftalık limitleri.
 - Haftalık kalan %30'un altında sarı, %10'un altında kırmızı.
 - **Tek tuşla giriş:** ➕ → "ChatGPT hesabı ekle" / "Claude hesabı ekle" → tarayıcıda giriş yap → hesap eklenir.
 - Aynı servisten sınırsız hesap (ör. birden çok ChatGPT hesabı).
+- Ayarlar: hesapları sürükleyerek sırala, aç/kapat, yeniden adlandır, yeniden giriş yap.
 - Buğulu cam (acrylic), her zaman üstte, sürükle-bırak, sağ tık menüsü.
 - Süresi dolan oturumları otomatik yeniler.
 - **Otomatik güncelleme:** yeni sürüm çıkınca widget'ta "⬆ güncelle" butonu çıkar; indirir, SHA-256 ile doğrular ve yeniden başlar.
@@ -35,7 +37,7 @@ ai-kullanim-takip
 - Başka bir hesap eklerken tarayıcıda o siteden çıkış yap ya da gizli pencere kullan; yoksa aynı hesap tekrar gelir.
 - Tarayıcı girişten sonra "siteye ulaşılamıyor" derse adres çubuğundaki `localhost/...code=...` adresini kopyala,
   widget'taki **📋 Adresi yapıştır** butonuna bas.
-- Konsolda kontrol: `ai-kullanim-takip.exe --check`
+- Komut satırı: `--check` (kullanımları konsola yazar), `--settings [hesaplar|gorunum|hakkinda]` (ayarları açar), `--version`.
 
 ## Nasıl çalışır
 Girişler Claude Code ve Codex CLI'lerinin kullandığı OAuth akışıyla yapılır; her hesap
@@ -46,11 +48,9 @@ Girişler Claude Code ve Codex CLI'lerinin kullandığı OAuth akışıyla yapı
 |---|---|
 | Claude | `GET api.anthropic.com/api/oauth/usage` |
 | ChatGPT | `GET chatgpt.com/backend-api/wham/usage` |
-| Google | `cloudcode-pa.googleapis.com` kota uçları (Antigravity girişi) |
 
 > Bunlar resmi olmayan uç noktalardır; servisler değiştirirse bozulabilir. Uygulama hiçbir veriyi bu
-> servisler ve GitHub (güncelleme kontrolü) dışında bir yere göndermez. Google'ın Antigravity girişini
-> başka uygulamalarda kullanan bazı hesapları askıya aldığı bildirildi — Google kısmını kendi riskinle kullan.
+> servisler ve GitHub (güncelleme kontrolü) dışında bir yere göndermez.
 
 ## Geliştirme
 ```powershell

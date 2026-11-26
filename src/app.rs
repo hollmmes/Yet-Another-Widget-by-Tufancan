@@ -23,24 +23,10 @@ pub struct AccState {
 type States = Arc<Mutex<HashMap<String, AccState>>>;
 
 #[derive(Clone, Copy, PartialEq)]
-enum SrcKind {
-    Default,
-    Dir,
-    Token,
-}
-
-struct AddForm {
-    name: String,
-    provider: Provider,
-    kind: SrcKind,
-    path: String,
-    token: String,
-}
-
-impl Default for AddForm {
-    fn default() -> Self {
-        AddForm { name: String::new(), provider: Provider::Codex, kind: SrcKind::Default, path: String::new(), token: String::new() }
-    }
+enum Tab {
+    Accounts,
+    Look,
+    About,
 }
 
 struct PendingLogin {
@@ -60,7 +46,7 @@ pub struct WidgetApp {
     pending: Option<PendingLogin>,
     toast: Option<(String, bool, Instant)>,
     draft: Option<Config>,
-    form: AddForm,
+    tab: Tab,
     autostart: bool,
     last_size: egui::Vec2,
     last_pos: Option<egui::Pos2>,
@@ -88,7 +74,6 @@ fn provider_color(p: Provider) -> Color32 {
     match p {
         Provider::Claude => Color32::from_rgb(222, 128, 96),
         Provider::Codex => Color32::from_rgb(40, 200, 150),
-        Provider::Google => Color32::from_rgb(100, 155, 250),
     }
 }
 
@@ -146,8 +131,8 @@ fn is_auth_err(e: &str) -> bool {
     l.contains("giriş") || l.contains("login") || l.contains("oturum")
 }
 
-fn can_login(p: Provider) -> bool {
-    p != Provider::Google
+fn can_login(_p: Provider) -> bool {
+    true
 }
 
 impl WidgetApp {
@@ -180,7 +165,7 @@ impl WidgetApp {
         }
         let (login_tx, login_rx) = mpsc::channel();
 
-        WidgetApp {
+        let mut app = WidgetApp {
             hwnd,
             cfg,
             states,
@@ -191,12 +176,23 @@ impl WidgetApp {
             upd,
             toast: None,
             draft: None,
-            form: AddForm::default(),
+            tab: Tab::Accounts,
             autostart: autostart_enabled(),
             last_size: egui::Vec2::ZERO,
             last_pos: None,
             pos_changed: None,
+        };
+        // `--settings [hesaplar|gorunum|hakkinda]` opens the settings page right away.
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(i) = args.iter().position(|a| a == "--settings") {
+            app.toggle_settings();
+            app.tab = match args.get(i + 1).map(String::as_str) {
+                Some("gorunum") => Tab::Look,
+                Some("hakkinda") => Tab::About,
+                _ => Tab::Accounts,
+            };
         }
+        app
     }
 
     fn refresh(&self) {
@@ -373,7 +369,7 @@ impl WidgetApp {
             self.draft = None;
         } else {
             self.draft = Some(self.cfg.lock().unwrap().clone());
-            self.form = AddForm::default();
+            self.tab = Tab::Accounts;
             self.autostart = autostart_enabled();
         }
     }
@@ -403,7 +399,7 @@ impl WidgetApp {
                 self.account_card(ui, acc, &st, alert);
             }
         } else if !accounts.is_empty() {
-            self.table_view(ui, &accounts, &states, alert);
+            self.table_view(ui, &accounts, &states, alert, cfg.settings.sort_by_usage);
         }
         if self.pending.is_some() {
             ui.add_space(6.0);
@@ -541,19 +537,23 @@ impl WidgetApp {
 
     /// One line per account, grouped by service, busiest first:
     /// `● name  [bar] 32%  2sa53dk   %22`
-    fn table_view(&mut self, ui: &mut egui::Ui, accounts: &[Account], states: &HashMap<String, AccState>, alert: f64) {
+    fn table_view(&mut self, ui: &mut egui::Ui, accounts: &[Account], states: &HashMap<String, AccState>, alert: f64, by_usage: bool) {
         let mut first = true;
-        for p in Provider::all() {
+        // Groups appear in the order their first account has in the settings list.
+        let mut groups: Vec<Provider> = Vec::new();
+        for a in accounts {
+            if !groups.contains(&a.provider) {
+                groups.push(a.provider);
+            }
+        }
+        for p in groups {
             let mut rows: Vec<(&Account, AccState)> = accounts
                 .iter()
                 .filter(|a| a.provider == p)
                 .map(|a| (a, states.get(&a.id).cloned().unwrap_or_default()))
                 .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            // Busiest first; idle accounts sink to the bottom (then by least weekly left).
-            rows.sort_by(|(_, a), (_, b)| {
+            // Optional: busiest first; idle accounts sink to the bottom (then by least weekly left).
+            if by_usage { rows.sort_by(|(_, a), (_, b)| {
                 let key = |s: &AccState| {
                     let (sess, wk) = s.usage.as_ref().map(split_windows).unwrap_or((None, None));
                     let used = sess.map(effective_used).unwrap_or(-1.0);
@@ -561,7 +561,7 @@ impl WidgetApp {
                     (used < 0.5, -used, -wk_used)
                 };
                 key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
-            });
+            }); }
 
             if !first {
                 ui.add_space(6.0);
@@ -571,7 +571,6 @@ impl WidgetApp {
                 let group = match p {
                     Provider::Claude => "CLAUDE",
                     Provider::Codex => "CHATGPT",
-                    Provider::Google => "GOOGLE",
                 };
                 ui.label(RichText::new(group).size(10.0).strong().color(provider_color(p).gamma_multiply(0.85)));
                 if first {
@@ -701,135 +700,244 @@ impl WidgetApp {
         let Some(mut draft) = self.draft.take() else { return };
         let mut close = false;
 
+        // Segmented tabs.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (t, label) in [(Tab::Accounts, "Hesaplar"), (Tab::Look, "Görünüm"), (Tab::About, "Hakkında")] {
+                if ui.add(segment(label, self.tab == t)).clicked() {
+                    self.tab = t;
+                }
+            }
+        });
+        ui.add_space(8.0);
+
         egui::ScrollArea::vertical()
-            .max_height(SETTINGS_H - 56.0)
+            .max_height(SETTINGS_H - 128.0)
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                section(ui, "Hesaplar");
-                let mut remove = None;
-                let mut swap = None;
-                let mut relogin = None;
-                let n = draft.accounts.len();
-                for (i, a) in draft.accounts.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut a.enabled, "").on_hover_text("Widget'ta göster");
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 3.5, provider_color(a.provider));
-                        ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(150.0))
-                            .on_hover_text(match &a.source {
-                                Source::Dir { path } => format!("{} · {path}", a.provider.label()),
-                                Source::Default => format!("{} · varsayılan CLI girişi", a.provider.label()),
-                                Source::Token { .. } => format!("{} · token", a.provider.label()),
-                            });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icon_btn(ui, "🗑", "Sil").clicked() {
-                                remove = Some(i);
-                            }
-                            if i + 1 < n && icon_btn(ui, "⏷", "Aşağı").clicked() {
-                                swap = Some(i);
-                            }
-                            if i > 0 && icon_btn(ui, "⏶", "Yukarı").clicked() {
-                                swap = Some(i - 1);
-                            }
-                            if can_login(a.provider) && ui.add(pill("Giriş")).on_hover_text("Bu hesaba yeniden giriş yap").clicked() {
-                                relogin = Some((a.provider, a.id.clone()));
-                            }
-                        });
-                    });
-                }
-                if let Some(i) = remove {
-                    draft.accounts.remove(i);
-                }
-                if let Some(i) = swap {
-                    draft.accounts.swap(i, i + 1);
-                }
-                if let Some((p, id)) = relogin {
-                    // Save first so the login result lands on the right account.
-                    self.commit(&mut draft);
-                    self.start_login(ui.ctx(), p, Some(id));
-                }
-
-                ui.add_space(8.0);
-                section(ui, "Hesap ekle");
-                ui.label(RichText::new("Butona bas, açılan tarayıcıda giriş yap — hesap otomatik eklenir. Aynı servisten istediğin kadar hesap ekleyebilirsin.").size(11.0).color(DIM));
-                ui.horizontal(|ui| {
-                    if ui.add(big_btn("ChatGPT hesabı ekle", Provider::Codex)).clicked() {
-                        self.commit(&mut draft);
-                        self.start_login(ui.ctx(), Provider::Codex, None);
-                    }
-                    if ui.add(big_btn("Claude hesabı ekle", Provider::Claude)).clicked() {
-                        self.commit(&mut draft);
-                        self.start_login(ui.ctx(), Provider::Claude, None);
-                    }
-                });
-                ui.label(
-                    RichText::new("Başka bir hesap eklerken tarayıcıda o siteden çıkış yap ya da gizli pencere kullan; yoksa aynı hesap tekrar gelir.")
-                        .size(10.5)
-                        .color(DIM),
-                );
-                self.pending_row(ui);
-                egui::CollapsingHeader::new(RichText::new("Gelişmiş: klasör / token / Google").size(12.0).color(DIM))
-                    .default_open(false)
-                    .show(ui, |ui| self.add_form(ui, &mut draft));
-
-                ui.add_space(8.0);
-                section(ui, "Görünüm");
-                let s = &mut draft.settings;
-                ui.add(egui::Slider::new(&mut s.opacity, 0.0..=1.0).text("cam koyuluğu"));
-                ui.add(egui::Slider::new(&mut s.width, 220.0..=460.0).text("genişlik"));
-                ui.add(egui::Slider::new(&mut s.refresh_secs, 60..=900).text("sn yenileme"));
-                ui.add(egui::Slider::new(&mut s.alert_pct, 50.0..=100.0).text("% uyarı eşiği"));
-                ui.checkbox(&mut s.always_on_top, "Her zaman üstte");
-                ui.checkbox(&mut s.detailed, "Ayrıntılı kart görünümü (widget'a çift tıklayınca da değişir)");
-                ui.checkbox(&mut self.autostart, "Windows açılışında başlat");
-
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.add(big_btn("Kaydet", Provider::Codex)).clicked() {
-                        set_on_top(ui.ctx(), draft.settings.always_on_top);
-                        set_autostart(self.autostart);
-                        self.commit(&mut draft);
-                        close = true;
-                    }
-                    if ui.button("Vazgeç").clicked() {
-                        close = true;
-                    }
-                });
-                ui.add_space(6.0);
-                section(ui, "Sürüm");
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("v{}", update::VERSION)).size(12.0).color(NAME));
-                    let st = self.upd.lock().unwrap().clone();
-                    match st {
-                        Upd::Checking => {
-                            ui.add(egui::Spinner::new().size(10.0));
-                        }
-                        Upd::UpToDate => {
-                            ui.label(RichText::new("güncel ✓").size(11.0).color(DIM));
-                        }
-                        Upd::Available(r) => {
-                            ui.label(RichText::new(format!("v{} mevcut — üstteki butona bas", r.version)).size(11.0).color(Color32::from_rgb(120, 220, 160)));
-                        }
-                        Upd::Failed(e) | Upd::InstallFailed(e) => {
-                            ui.label(RichText::new("denetlenemedi").size(11.0).color(DIM)).on_hover_text(e);
-                        }
-                        _ => {}
-                    }
-                    if ui.add(pill("Güncellemeleri denetle")).clicked() {
-                        let (upd, ctx) = (self.upd.clone(), ui.ctx().clone());
-                        std::thread::spawn(move || check_update(&upd, &ctx));
-                    }
-                });
-                ui.hyperlink_to(
-                    RichText::new(format!("github.com/{}", update::REPO)).size(10.5),
-                    format!("https://github.com/{}", update::REPO),
-                );
-                ui.label(RichText::new(app_dir().display().to_string()).size(10.0).color(DIM));
+            .show(ui, |ui| match self.tab {
+                Tab::Accounts => self.accounts_tab(ui, &mut draft),
+                Tab::Look => self.look_tab(ui, &mut draft),
+                Tab::About => self.about_tab(ui),
             });
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.add(primary_btn("Kaydet")).clicked() {
+                set_on_top(ui.ctx(), draft.settings.always_on_top);
+                set_autostart(self.autostart);
+                self.commit(&mut draft);
+                close = true;
+            }
+            if ui.add(ghost_btn("Vazgeç")).clicked() {
+                close = true;
+            }
+        });
 
         if !close {
             self.draft = Some(draft);
         }
+    }
+
+    fn accounts_tab(&mut self, ui: &mut egui::Ui, draft: &mut Config) {
+        let states = self.states.lock().unwrap().clone();
+        ui.label(RichText::new("⠿ tutamacından sürükleyerek sırala — widget aynı sırayı kullanır.").size(10.5).color(DIM));
+        ui.add_space(4.0);
+
+        let mut remove = None;
+        let mut relogin = None;
+        let mut moved: Option<(usize, usize)> = None;
+        let n = draft.accounts.len();
+        for i in 0..n {
+            let a = &mut draft.accounts[i];
+            let st = states.get(&a.id);
+            let resp = card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.dnd_drag_source(egui::Id::new(("acc-drag", a.id.as_str())), i, |ui| {
+                        ui.label(RichText::new("⠿").size(15.0).color(DIM));
+                    })
+                    .response
+                    .on_hover_cursor(egui::CursorIcon::Grab)
+                    .on_hover_text("Sürükle");
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, provider_color(a.provider));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(
+                            egui::TextEdit::singleline(&mut a.name)
+                                .frame(egui::Frame::NONE)
+                                .desired_width(150.0)
+                                .font(egui::FontId::proportional(13.5))
+                                .text_color(if a.enabled { TEXT } else { DIM }),
+                        )
+                        .on_hover_text("Adı değiştirmek için tıkla");
+                        let mut sub = a.provider.label().to_string();
+                        if let Some(u) = st.and_then(|s| s.usage.as_ref()) {
+                            if let Some(p) = &u.plan {
+                                sub += &format!(" · {p}");
+                            }
+                            if let Some(e) = &u.email {
+                                sub += &format!(" · {e}");
+                            }
+                        }
+                        ui.add(egui::Label::new(RichText::new(sub).size(10.5).color(DIM)).truncate());
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_btn(ui, "🗑", "Hesabı kaldır").clicked() {
+                            remove = Some(i);
+                        }
+                        if icon_btn(ui, "🔑", "Yeniden giriş yap").clicked() {
+                            relogin = Some((a.provider, a.id.clone()));
+                        }
+                        toggle(ui, &mut a.enabled).on_hover_text("Widget'ta göster");
+                    });
+                });
+            });
+            let resp = resp.response;
+            // Drop target: show an insertion line and move on release.
+            if let (Some(pointer), Some(_)) = (ui.input(|inp| inp.pointer.interact_pos()), resp.dnd_hover_payload::<usize>()) {
+                let above = pointer.y < resp.rect.center().y;
+                let y = if above { resp.rect.top() - 2.0 } else { resp.rect.bottom() + 2.0 };
+                ui.painter().hline(resp.rect.x_range(), y, Stroke::new(2.0, ACCENT));
+                if let Some(from) = resp.dnd_release_payload::<usize>() {
+                    moved = Some((*from, if above { i } else { i + 1 }));
+                }
+            }
+            ui.add_space(4.0);
+        }
+        if let Some((from, to)) = moved {
+            if from < draft.accounts.len() {
+                let item = draft.accounts.remove(from);
+                let to = if to > from { to - 1 } else { to };
+                draft.accounts.insert(to.min(draft.accounts.len()), item);
+            }
+        }
+        if let Some(i) = remove {
+            draft.accounts.remove(i);
+        }
+        if let Some((p, id)) = relogin {
+            // Save first so the login result lands on the right account.
+            self.commit(draft);
+            self.start_login(ui.ctx(), p, Some(id));
+        }
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.add(big_btn("+  ChatGPT hesabı", Provider::Codex)).clicked() {
+                self.commit(draft);
+                self.start_login(ui.ctx(), Provider::Codex, None);
+            }
+            if ui.add(big_btn("+  Claude hesabı", Provider::Claude)).clicked() {
+                self.commit(draft);
+                self.start_login(ui.ctx(), Provider::Claude, None);
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Başka bir hesap eklerken tarayıcıda o siteden çıkış yap ya da gizli pencere kullan; yoksa aynı hesap tekrar gelir.")
+                .size(10.5)
+                .color(DIM),
+        );
+        ui.add_space(4.0);
+        self.pending_row(ui);
+    }
+
+    fn look_tab(&mut self, ui: &mut egui::Ui, draft: &mut Config) {
+        let s = &mut draft.settings;
+        ui.spacing_mut().slider_width = 150.0;
+
+        group_title(ui, "WIDGET");
+        setting_row(ui, "Her zaman üstte", "Diğer pencerelerin üzerinde kalsın", |ui| {
+            toggle(ui, &mut s.always_on_top);
+        });
+        setting_row(ui, "Ayrıntılı görünüm", "Kart görünümü · widget'a çift tıklayınca da değişir", |ui| {
+            toggle(ui, &mut s.detailed);
+        });
+        setting_row(ui, "Sıralama", "", |ui| {
+            if ui.add(segment("En çok kullanılan", s.sort_by_usage)).clicked() {
+                s.sort_by_usage = true;
+            }
+            if ui.add(segment("Benim sıram", !s.sort_by_usage)).clicked() {
+                s.sort_by_usage = false;
+            }
+        });
+        setting_row(ui, "Windows ile başlat", "Oturum açınca widget kendiliğinden açılsın", |ui| {
+            toggle(ui, &mut self.autostart);
+        });
+
+        ui.add_space(6.0);
+        group_title(ui, "GÖRÜNÜM");
+        setting_row(ui, "Cam koyuluğu", "", |ui| {
+            ui.add(egui::Slider::new(&mut s.opacity, 0.0..=1.0).show_value(false));
+        });
+        setting_row(ui, "Genişlik", "", |ui| {
+            ui.add(egui::Slider::new(&mut s.width, 260.0..=480.0).show_value(false));
+        });
+
+        ui.add_space(6.0);
+        group_title(ui, "VERİ");
+        setting_row(ui, "Yenileme aralığı", "", |ui| {
+            let mut mins = s.refresh_secs as f64 / 60.0;
+            if ui.add(egui::Slider::new(&mut mins, 1.0..=15.0).step_by(1.0).fixed_decimals(0).suffix(" dk")).changed() {
+                s.refresh_secs = (mins * 60.0) as u64;
+            }
+        });
+        setting_row(ui, "Uyarı eşiği", "Saatlik kullanım bunu geçince kırmızı", |ui| {
+            ui.add(egui::Slider::new(&mut s.alert_pct, 50.0..=100.0).step_by(5.0).fixed_decimals(0).prefix("%"));
+        });
+    }
+
+    fn about_tab(&mut self, ui: &mut egui::Ui) {
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("AI Kullanım Takip").size(16.0).strong().color(TEXT));
+            ui.label(RichText::new(format!("Sürüm {}", update::VERSION)).size(11.5).color(DIM));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let st = self.upd.lock().unwrap().clone();
+                match st {
+                    Upd::Checking => {
+                        ui.add(egui::Spinner::new().size(11.0));
+                        ui.label(RichText::new("denetleniyor…").size(11.0).color(DIM));
+                    }
+                    Upd::UpToDate => {
+                        ui.label(RichText::new("✓ Güncel").size(11.5).color(ACCENT));
+                    }
+                    Upd::Available(r) => {
+                        ui.label(RichText::new(format!("v{} mevcut — üstteki butona bas", r.version)).size(11.5).color(ACCENT));
+                    }
+                    Upd::Failed(e) | Upd::InstallFailed(e) => {
+                        ui.label(RichText::new("Denetlenemedi").size(11.5).color(DIM)).on_hover_text(e);
+                    }
+                    _ => {}
+                }
+            });
+            ui.add_space(4.0);
+            if ui.add(pill("Güncellemeleri denetle")).clicked() {
+                let (upd, ctx) = (self.upd.clone(), ui.ctx().clone());
+                std::thread::spawn(move || check_update(&upd, &ctx));
+            }
+        });
+        ui.add_space(6.0);
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.hyperlink_to(
+                RichText::new(format!("github.com/{}", update::REPO)).size(11.5),
+                format!("https://github.com/{}", update::REPO),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Veri klasörü").size(11.5).color(NAME));
+                if ui.add(pill("Aç")).on_hover_text(app_dir().display().to_string()).clicked() {
+                    let _ = std::process::Command::new("explorer").arg(app_dir()).spawn();
+                }
+            });
+            ui.label(
+                RichText::new("Girişler yalnızca bu bilgisayarda saklanır; veriler sadece Anthropic, OpenAI ve güncelleme için GitHub'a gider.")
+                    .size(10.5)
+                    .color(DIM),
+            );
+        });
     }
 
     fn commit(&mut self, draft: &mut Config) {
@@ -842,53 +950,6 @@ impl WidgetApp {
             accent(h, 4, glass_tint(draft.settings.opacity));
         }
         self.refresh();
-    }
-
-    fn add_form(&mut self, ui: &mut egui::Ui, draft: &mut Config) {
-        let f = &mut self.form;
-        egui::Grid::new("addform").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
-            ui.label("Ad");
-            ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(190.0));
-            ui.end_row();
-            ui.label("Servis");
-            egui::ComboBox::from_id_salt("prov").selected_text(f.provider.label()).width(190.0).show_ui(ui, |ui| {
-                for p in Provider::all() {
-                    ui.selectable_value(&mut f.provider, p, p.label());
-                }
-            });
-            ui.end_row();
-            ui.label("Kaynak");
-            ui.vertical(|ui| {
-                ui.radio_value(&mut f.kind, SrcKind::Default, "Varsayılan CLI girişi");
-                if f.provider != Provider::Google {
-                    ui.radio_value(&mut f.kind, SrcKind::Dir, "Mevcut klasör");
-                }
-                ui.radio_value(&mut f.kind, SrcKind::Token, "Token yapıştır");
-            });
-            ui.end_row();
-        });
-        match f.kind {
-            SrcKind::Dir => {
-                ui.add(egui::TextEdit::singleline(&mut f.path).hint_text("CLAUDE_CONFIG_DIR / CODEX_HOME klasörü").desired_width(300.0));
-            }
-            SrcKind::Token => {
-                ui.add(egui::TextEdit::singleline(&mut f.token).password(true).hint_text("access token").desired_width(300.0));
-            }
-            SrcKind::Default => {}
-        }
-        if ui.button("Ekle").clicked() {
-            let source = match f.kind {
-                SrcKind::Default => Some(Source::Default),
-                SrcKind::Dir if !f.path.trim().is_empty() => Some(Source::Dir { path: f.path.trim().into() }),
-                SrcKind::Token if !f.token.trim().is_empty() => Some(Source::Token { token: f.token.trim().into() }),
-                _ => None,
-            };
-            if let Some(source) = source {
-                let name = if f.name.trim().is_empty() { f.provider.label().to_string() } else { f.name.trim().to_string() };
-                draft.accounts.push(Account { id: new_id(), name, provider: f.provider, source, enabled: true });
-                *f = AddForm::default();
-            }
-        }
     }
 }
 
@@ -929,8 +990,81 @@ fn cell(ui: &mut egui::Ui, w: f32, right: bool, t: RichText) -> egui::Response {
     .inner
 }
 
-fn section(ui: &mut egui::Ui, t: &str) {
-    ui.label(RichText::new(t).size(13.0).strong().color(TEXT));
+const ACCENT: Color32 = Color32::from_rgb(60, 205, 160);
+
+/// Rounded, slightly lighter panel used for setting groups and account rows.
+fn card() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(Color32::from_white_alpha(10))
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(14)))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 7))
+}
+
+fn group_title(ui: &mut egui::Ui, t: &str) {
+    ui.label(RichText::new(t).size(9.5).strong().color(DIM));
+    ui.add_space(2.0);
+}
+
+/// Title (+ optional subtitle) on the left, a control on the right.
+fn setting_row(ui: &mut egui::Ui, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui)) {
+    card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(RichText::new(title).size(12.5).color(TEXT));
+                if !sub.is_empty() {
+                    ui.label(RichText::new(sub).size(10.0).color(DIM));
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), add);
+        });
+    });
+    ui.add_space(4.0);
+}
+
+/// iOS-style on/off switch.
+fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(32.0, 18.0), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let r = rect.height() / 2.0;
+    let bg = if *on {
+        Color32::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), (120.0 + 100.0 * t) as u8)
+    } else {
+        Color32::from_white_alpha(if resp.hovered() { 50 } else { 34 })
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(r as u8), bg);
+    let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 3.0, Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn segment(t: &str, selected: bool) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(t).size(12.0).color(if selected { Color32::WHITE } else { DIM }))
+        .fill(if selected { Color32::from_white_alpha(30) } else { Color32::TRANSPARENT })
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(if selected { 40 } else { 16 })))
+        .corner_radius(7)
+        .min_size(egui::vec2(0.0, 24.0))
+}
+
+fn primary_btn(t: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(t).size(12.5).strong().color(Color32::from_rgb(10, 30, 24)))
+        .fill(ACCENT)
+        .corner_radius(7)
+        .min_size(egui::vec2(90.0, 28.0))
+}
+
+fn ghost_btn(t: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(t).size(12.5).color(NAME))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(30)))
+        .corner_radius(7)
+        .min_size(egui::vec2(80.0, 28.0))
 }
 
 fn pill(t: &str) -> egui::Button<'_> {

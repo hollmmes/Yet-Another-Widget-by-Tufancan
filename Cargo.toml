@@ -1,8 +1,8 @@
 [package]
 name = "ai-kullanim-takip"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
-description = "Claude, ChatGPT ve Google AI aboneliklerinin saatlik/haftalık limitlerini gösteren Windows masaüstü widget'ı"
+description = "Claude ve ChatGPT aboneliklerinin saatlik/haftalık limitlerini gösteren Windows masaüstü widget'ı"
 repository = "https://github.com/hollmmes/ai-kullanim-takip"
 license = "MIT"
 readme = "README.md"
@@ -21,7 +21,7 @@ ring = "0.17"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 ureq = { version = "2", features = ["json"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [profile.release]
 lto = true
