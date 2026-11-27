@@ -55,6 +55,8 @@ pub struct WidgetApp {
     pos_changed: Option<Instant>,
     upd: Arc<Mutex<Upd>>,
     tray: Option<tray::Tray>,
+    /// Last attempt to create the tray icon (the taskbar may not be ready right after sign-in).
+    tray_retry: Option<Instant>,
     tray_rx: Receiver<tray::Msg>,
     visible: bool,
     demo: bool,
@@ -202,6 +204,9 @@ impl WidgetApp {
             instance::listen(|| tray::send(tray::Msg::Show));
         }
         let tray = if want_tray { tray::Tray::new() } else { None };
+        if want_tray && tray.is_none() {
+            crate::log::log("tray icon could not be created yet; will retry");
+        }
         let shot = args
             .iter()
             .position(|a| a == "--shot")
@@ -236,6 +241,7 @@ impl WidgetApp {
             last_pos: None,
             pos_changed: None,
             tray,
+            tray_retry: Some(Instant::now()),
             tray_rx,
             visible: true,
             demo,
@@ -296,6 +302,16 @@ impl WidgetApp {
                 }
                 tray::Msg::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
             }
+        }
+        if self.tray.is_none() && !self.demo && self.cfg.lock().unwrap().settings.tray {
+            if self.tray_retry.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+                self.tray_retry = Some(Instant::now());
+                self.tray = tray::Tray::new();
+                if self.tray.is_some() {
+                    crate::log::log("tray icon created");
+                }
+            }
+            ctx.request_repaint_after(Duration::from_secs(10));
         }
         if self.tray.is_none() {
             return;
@@ -1487,6 +1503,9 @@ fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli
                             if is_auth_err(&e) {
                                 s.usage = None;
                             }
+                            if s.error.as_deref() != Some(e.as_str()) {
+                                crate::log::log(format!("{}: {}", acc.name, providers::err_text(&e)));
+                            }
                             s.error = Some(e)
                         }
                     }
@@ -1630,7 +1649,8 @@ pub fn fix_autostart_path() {
         return;
     };
     let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
-    if out.status.success() && !text.contains(&exe.display().to_string().to_lowercase()) {
+    let current = text.contains(&exe.display().to_string().to_lowercase()) && text.contains("--autostart");
+    if out.status.success() && !current {
         set_autostart_force(true);
     }
 }
@@ -1645,7 +1665,8 @@ fn set_autostart(on: bool) {
 fn set_autostart_force(on: bool) {
     if on {
         if let Ok(exe) = std::env::current_exe() {
-            let v = format!("\"{}\"", exe.display());
+            // --autostart: start a little later at sign-in, when the desktop is ready.
+            let v = format!("\"{}\" --autostart", exe.display());
             reg(&["add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", &v, "/f"]);
         }
     } else {
