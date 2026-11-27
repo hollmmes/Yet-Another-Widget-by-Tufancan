@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod demo;
 mod i18n;
+mod install;
 mod instance;
 mod log;
 mod login;
@@ -60,6 +61,13 @@ fn main() -> eframe::Result<()> {
         println!("{}", update::VERSION);
         return Ok(());
     }
+    // Developer helper: regenerate assets/app.ico.
+    if let Some(path) = arg_value(&args, "--write-icon") {
+        if let Err(e) = tray::write_ico(std::path::Path::new(&path)) {
+            eprintln!("{e}");
+        }
+        return Ok(());
+    }
     let demo = has("--demo");
     let s = if demo { demo::config(false).settings } else { config::Config::load().settings };
     i18n::set_lang(&arg_value(&args, "--lang").unwrap_or(s.lang.clone()));
@@ -81,8 +89,36 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
 
+    if has("--uninstall") {
+        install::uninstall();
+        return Ok(());
+    }
+
     if !demo {
-        log(format!("start v{} args={:?}", update::VERSION, &args[1..]));
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        log(format!("start v{} from {exe} args={:?}", update::VERSION, &args[1..]));
+    }
+
+    // Always run from one place: a copy started from Downloads (or anywhere else) installs
+    // itself into %LOCALAPPDATA%\Programs\AiKullanimTakip and starts from there, so there is
+    // never a second, out-of-date copy. `--portable` (and debug builds) skip this.
+    let portable = has("--portable") || cfg!(debug_assertions);
+    if !demo && !portable && !install::running_from_install_dir() {
+        if instance::is_running() {
+            log("already running → showing it");
+            instance::signal_show();
+            return Ok(());
+        }
+        match install::install_self() {
+            Ok(target) => {
+                let rest: Vec<&String> = args.iter().skip(1).collect();
+                if std::process::Command::new(&target).args(rest).spawn().is_ok() {
+                    return Ok(());
+                }
+                log("could not start the installed copy; running from here");
+            }
+            Err(e) => log(format!("install failed ({e}); running from here")),
+        }
     }
 
     // Started by Windows at sign-in: give the desktop, tray and GPU driver a moment.
@@ -98,7 +134,11 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
 
-    let icon = egui::IconData { rgba: tray::ring_rgba(64, Some(70.0), 80.0), width: 64, height: 64 };
+    if !demo && install::running_from_install_dir() {
+        std::thread::spawn(install::register);
+    }
+
+    let icon = egui::IconData { rgba: tray::app_icon_rgba(64), width: 64, height: 64 };
     let mut vp = egui::ViewportBuilder::default()
         .with_title(i18n::t("app_name"))
         .with_icon(icon)

@@ -25,7 +25,7 @@ Si tienes varias cuentas de Claude o ChatGPT, ve de un vistazo cuánto te queda 
 
 ## Instalación
 1. Descarga **`ai-kullanim-takip.exe`** desde [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest).
-2. Ponlo en una carpeta permanente (p. ej. `%LOCALAPPDATA%\Programs\AiKullanimTakip`) y ejecútalo.
+2. Ejecútalo: se instala solo y aparece en el **menú Inicio** y en **Configuración → Aplicaciones**. Después puedes borrar el archivo descargado.
 3. Pasa el ratón por el widget → **➕** → elige el servicio → inicia sesión en el navegador. Listo.
 
 > La aplicación no está firmada, así que Windows puede avisar la primera vez: **Más información → Ejecutar de todas formas**.

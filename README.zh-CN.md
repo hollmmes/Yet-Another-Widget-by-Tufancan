@@ -25,7 +25,7 @@
 
 ## 安装
 1. 从 [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest) 下载 **`ai-kullanim-takip.exe`**。
-2. 放到一个固定的文件夹（例如 `%LOCALAPPDATA%\Programs\AiKullanimTakip`）并运行。
+2. 运行它——它会自动安装，并出现在**开始菜单**和**设置 → 应用**中。之后可以删除下载的文件。
 3. 鼠标移到小组件上 → **➕** → 选择服务 → 在浏览器中登录。完成。
 
 > 程序没有代码签名，Windows 首次运行时可能会提示：**更多信息 → 仍要运行**。

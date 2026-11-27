@@ -26,7 +26,7 @@ If you have several Claude or ChatGPT accounts, see at a glance how much is left
 
 ## Install
 1. Download **`ai-kullanim-takip.exe`** from [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest).
-2. Put it in a permanent folder (e.g. `%LOCALAPPDATA%\Programs\AiKullanimTakip`) and run it.
+2. Run it — it installs itself and shows up in the **Start menu** and in **Settings → Apps**. You can delete the downloaded file afterwards.
 3. Hover the widget → **➕** → pick a service → sign in in your browser. Done.
 
 > The app isn't code-signed, so Windows may warn on first launch: **More info → Run anyway**.

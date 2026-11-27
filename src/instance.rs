@@ -34,6 +34,20 @@ mod imp {
         false
     }
 
+    /// True if another copy is running (without taking the lock).
+    pub fn is_running() -> bool {
+        use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+        let name = wide(MUTEX);
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
+            if h.is_null() {
+                return false;
+            }
+            CloseHandle(h);
+            true
+        }
+    }
+
     /// Asks the running instance to show its window.
     pub fn signal_show() {
         let name = wide(EVENT);
@@ -70,5 +84,9 @@ pub fn acquire(_wait: bool) -> bool {
 }
 #[cfg(not(windows))]
 pub fn signal_show() {}
+#[cfg(not(windows))]
+pub fn is_running() -> bool {
+    false
+}
 #[cfg(not(windows))]
 pub fn listen(_f: impl Fn() + Send + 'static) {}

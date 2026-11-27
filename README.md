@@ -26,7 +26,7 @@ Birden fazla Claude veya ChatGPT hesabın varsa hangisinde ne kadar hak kaldığ
 
 ## Kurulum
 1. [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest) sayfasından **`ai-kullanim-takip.exe`** dosyasını indir.
-2. Kalıcı bir klasöre koy (örn. `%LOCALAPPDATA%\Programs\AiKullanimTakip`) ve çalıştır.
+2. Çalıştır — kendini kurar; **Başlat menüsünde** ve **Ayarlar → Uygulamalar** listesinde görünür. İndirdiğin dosyayı sonra silebilirsin.
 3. Fareyi widget'ın üzerine getir → **➕** → hesabını seç → tarayıcıda giriş yap. Bu kadar.
 
 > Program imzasız olduğu için Windows ilk açılışta uyarı verebilir: **Ek bilgi → Yine de çalıştır**.
