@@ -127,9 +127,99 @@ pub struct Config {
 }
 
 pub fn app_dir() -> PathBuf {
+    // AIW_APPDIR: test override.
+    if let Ok(d) = std::env::var("AIW_APPDIR") {
+        return PathBuf::from(d);
+    }
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("AiUsageWidget")
+}
+
+fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)?.flatten() {
+        let (s, d) = (e.path(), dst.join(e.file_name()));
+        if s.is_dir() {
+            copy_dir(&s, &d)?;
+        } else {
+            std::fs::copy(&s, &d)?;
+        }
+    }
+    Ok(())
+}
+
+/// Widget data written by a copy that was started from inside an MSIX-packaged app (e.g. a
+/// developer tool's terminal) lands in that package's private
+/// `%LOCALAPPDATA%\Packages\<pkg>\LocalCache\Roaming\AiUsageWidget` instead of the real
+/// %APPDATA%. A normally started copy can't see it, so it looks like all sign-ins vanished.
+/// On first start outside such a package, bring those accounts (and settings, if we have
+/// none) over. Runs once; never duplicates accounts.
+fn import_package_cache() {
+    let dest = app_dir();
+    let marker = dest.join(".package-import-done");
+    if marker.exists() {
+        return;
+    }
+    let root = std::env::var("AIW_PACKAGES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| dirs::data_local_dir().unwrap_or_default().join("Packages"));
+    let Ok(pkgs) = std::fs::read_dir(&root) else { return };
+    // Newest cached config wins.
+    let mut caches: Vec<(std::time::SystemTime, PathBuf)> = pkgs
+        .flatten()
+        .map(|p| p.path().join(r"LocalCache\Roaming\AiUsageWidget"))
+        .filter_map(|d| {
+            let m = std::fs::metadata(d.join("config.json")).and_then(|m| m.modified()).ok()?;
+            Some((m, d))
+        })
+        .collect();
+    caches.sort_by(|a, b| b.0.cmp(&a.0));
+    let Some((_, cache)) = caches.into_iter().next() else { return };
+
+    let cached_raw = std::fs::read(cache.join("config.json")).unwrap_or_default();
+    let own_raw = std::fs::read(config_path()).unwrap_or_default();
+    let _ = std::fs::create_dir_all(&dest);
+    // Running inside that very package we see the same files through virtualization.
+    if cached_raw == own_raw {
+        let _ = std::fs::write(&marker, "same");
+        return;
+    }
+    let Ok(cached) = serde_json::from_slice::<Config>(strip_bom(&cached_raw)) else { return };
+    let mut own: Config = serde_json::from_slice(strip_bom(&own_raw)).unwrap_or_default();
+    let fresh = own.accounts.is_empty();
+
+    let mut added = 0;
+    for mut a in cached.accounts {
+        let dup = own
+            .accounts
+            .iter()
+            .any(|b| b.id == a.id || (a.identity.is_some() && b.identity == a.identity && b.provider == a.provider));
+        if dup {
+            continue;
+        }
+        if let Source::Dir { path } = &a.source {
+            let name = PathBuf::from(path).file_name().map(|n| n.to_os_string()).unwrap_or_default();
+            let (src, dst) = (cache.join("accounts").join(&name), dest.join("accounts").join(&name));
+            if src.exists() && copy_dir(&src, &dst).is_err() {
+                continue;
+            }
+            a.source = Source::Dir { path: dst.display().to_string() };
+        }
+        own.accounts.push(a);
+        added += 1;
+    }
+    if fresh {
+        own.settings = cached.settings;
+    }
+    own.readonly = false;
+    own.save();
+    let _ = std::fs::write(&marker, format!("imported {added} from {}", cache.display()));
+    crate::log::log(format!("imported {added} account(s) from {}", cache.display()));
+}
+
+fn strip_bom(b: &[u8]) -> &[u8] {
+    b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
 }
 
 fn config_path() -> PathBuf {
@@ -146,6 +236,7 @@ pub fn new_id() -> String {
 
 impl Config {
     pub fn load() -> Config {
+        import_package_cache();
         if let Ok(s) = std::fs::read_to_string(config_path()) {
             // Editors (and PowerShell) like to add a UTF-8 BOM.
             if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(s.trim_start_matches('\u{feff}')) {
