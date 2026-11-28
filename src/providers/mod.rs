@@ -92,7 +92,7 @@ pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         .redirects(0)
-        .user_agent(concat!("ai-kullanim-takip/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("yet-another-widget/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 

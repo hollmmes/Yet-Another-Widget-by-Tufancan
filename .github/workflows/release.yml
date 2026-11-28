@@ -26,10 +26,14 @@ jobs:
 
       - name: Package
         shell: pwsh
+        # The same exe twice: the new name, and the old one that 0.x versions look for when
+        # they check for updates (so they can move over to 1.x).
         run: |
-          Copy-Item target/release/ai-kullanim-takip.exe ai-kullanim-takip.exe
-          $h = (Get-FileHash ai-kullanim-takip.exe -Algorithm SHA256).Hash.ToLower()
-          [IO.File]::WriteAllText("ai-kullanim-takip.exe.sha256", "$h  ai-kullanim-takip.exe`n")
+          foreach ($n in "yet-another-widget.exe", "ai-kullanim-takip.exe") {
+            Copy-Item target/release/yet-another-widget.exe $n
+            $h = (Get-FileHash $n -Algorithm SHA256).Hash.ToLower()
+            [IO.File]::WriteAllText("$n.sha256", "$h  $n`n")
+          }
 
       - name: Publish release
         shell: pwsh
@@ -40,4 +44,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:GITHUB_REF_NAME --title "$env:GITHUB_REF_NAME" --generate-notes
           }
-          gh release upload $env:GITHUB_REF_NAME ai-kullanim-takip.exe ai-kullanim-takip.exe.sha256 --clobber
+          gh release upload $env:GITHUB_REF_NAME yet-another-widget.exe yet-another-widget.exe.sha256 ai-kullanim-takip.exe ai-kullanim-takip.exe.sha256 --clobber

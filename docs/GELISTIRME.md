@@ -7,9 +7,12 @@ Sürüm sürüm değişiklikler için [CHANGELOG.md](../CHANGELOG.md), hedefler 
 > vermeli: pürüzsüz animasyonlar, temiz tipografi, sıfır kurulum zahmeti, kullanıcıyı asla şaşırtmayan davranış.
 > Bir özellik bu çıtayı geçemiyorsa eklenmez.
 
-- Repo: https://github.com/hollmmes/ai-kullanim-takip (MIT)
+- Ad: **Yet Another Widget by Tufancan** (1.0'a kadar "AI Kullanım Takip").
+- Repo: https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan (MIT; eski adres yönlendiriyor)
 - Platform: Windows 10/11 (x64)
-- Durum (v0.7.1): AI kullanım widget'ı tamam. Sıradaki büyük adım: **Ada** (aşağıda).
+- Durum (v1.0.0): Ada (medya + sözler + video, AI limitleri, fare şarjı, bildirimler, pomodoro) ve klasik widget.
+- İç kimlikler 0.x adlarıyla kaldı (veri klasörü `AiUsageWidget`, kurulum klasörü `AiKullanimTakip`,
+  kayıt anahtarları, mutex): girişler ve ayarlar sürümler arasında taşınıyor. Bunları değiştirmek geçiş kodu ister.
 
 ---
 
@@ -42,6 +45,12 @@ src/
   main.rs        Giriş noktası: komut satırı, tek örnek, kendini kurma, pencere ayarları, yeniden deneme
   app.rs         Arayüz: tablo/kart görünümü, ayarlar (sekmeler), tepsi olayları, arka plan yenileyici,
                  kimlik kilidi, cam efekti, yazı tipleri, başlangıç kaydı, masaüstü demo sahnesi
+  app/island.rs  Ada: yay animasyonu, kapsül + omuzlar, sayfalar (Medya/AI/Odak/Bildirimler), anlık durumlar,
+                 sürükleme + monitör yerleşimi, pomodoro, bildirimler, video katmanı
+  media.rs       Şu an çalan (WinRT GlobalSystemMediaTransportControlsSessionManager) + kontroller
+  lyrics.rs      LRCLIB zamanlı sözler (önbellekli)
+  video.rs       Video penceresini bulma (PiP / oynatıcı / tarayıcı), oynatıcıyı algılama, DWM thumbnail katmanı
+  devices.rs     2.4 GHz alıcı şarjları (ATK/Compx HID sorgusu)
   config.rs      config.json (hesaplar + ayarlar), eski sürümlerden geçiş, MSIX paket klasöründen içe aktarma
   providers/
     mod.rs       Ortak tipler (Window/Kind/Usage), HTTP yardımcıları, hata işaretleri
@@ -66,10 +75,10 @@ docs/images/     README görselleri (demo modunda üretildi, gerçek hesap yok)
 ### Konumlar
 | Ne | Nerede |
 |---|---|
-| Program | `%LOCALAPPDATA%\Programs\AiKullanimTakip\ai-kullanim-takip.exe` |
+| Program | `%LOCALAPPDATA%\Programs\AiKullanimTakip\yet-another-widget.exe` (0.x: `ai-kullanim-takip.exe`) |
 | Ayarlar | `%APPDATA%\AiUsageWidget\config.json` |
 | Hesap girişleri | `%APPDATA%\AiUsageWidget\accounts\<servis>-<id>\` (CLI'nin kendi dosya biçiminde) |
-| Kayıt | `%APPDATA%\AiUsageWidget\ai-kullanim-takip.log` (512 KB'ta döner) |
+| Kayıt | `%APPDATA%\AiUsageWidget\yet-another-widget.log` (512 KB'ta döner) |
 | Başlangıç | `HKCU\...\CurrentVersion\Run` → `AiUsageWidget` = `"exe" --autostart` |
 | Uygulamalar kaydı | `HKCU\...\CurrentVersion\Uninstall\AiKullanimTakip` |
 | Başlat menüsü | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\<uygulama adı>.lnk` |

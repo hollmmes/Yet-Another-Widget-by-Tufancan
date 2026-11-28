@@ -1,91 +1,94 @@
 <div align="center">
 
-# AI Usage Tracker
+<img src="assets/icon-256.png" width="96" alt="">
 
-**A small desktop widget that shows the hourly and weekly limits of your Claude and ChatGPT accounts.**
+# Yet Another Widget by Tufancan
+
+**A Dynamic-Island-style island for Windows.** It sits at the top edge of the screen: music, lyrics, video,
+AI usage limits, device batteries, notifications and a pomodoro timer in one place.
 
 [Türkçe](README.md) · **English** · [中文](README.zh-CN.md) · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md)
 
-[![Release](https://img.shields.io/github/v/release/hollmmes/ai-kullanim-takip)](https://github.com/hollmmes/ai-kullanim-takip/releases/latest)
+[![Release](https://img.shields.io/github/v/release/hollmmes/Yet-Another-Widget-by-Tufancan)](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 ![Rust](https://img.shields.io/badge/Rust-open%20source-orange)
 
-<img src="docs/images/desktop-en.png" width="760" alt="The widget and tray icon on a desktop">
+<img src="docs/images/island-media-en.png" width="600" alt="Open island: now playing with synced lyrics">
 
-<img src="docs/images/widget-en.png" width="340" alt="Widget"> &nbsp; <img src="docs/images/detailed-en.png" width="260" alt="Detailed view">
+<img src="docs/images/island-ai-en.png" width="400" alt="AI usage limits"> &nbsp; <img src="docs/images/island-focus-en.png" width="400" alt="Pomodoro">
+
+<img src="docs/images/island-closed-en.png" width="420" alt="Closed island: a notification banner">
 
 </div>
 
-## What does it do?
-If you have several Claude or ChatGPT accounts, see at a glance how much is left on each:
-
-- **5-hour usage** — bar, percentage and time until reset
-- **Weekly remaining** — turns yellow, then red as it runs low
-- **Unlimited accounts** — e.g. 4 ChatGPT + 2 Claude
-
-## Install
-1. Download **`ai-kullanim-takip.exe`** from [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest).
-2. Run it — it installs itself and shows up in the **Start menu** and in **Settings → Apps**. You can delete the downloaded file afterwards.
-3. Hover the widget → **➕** → pick a service → sign in in your browser. Done.
-
-> The app isn't code-signed, so Windows may warn on first launch: **More info → Run anyway**.
-
-With Rust installed: `cargo install --git https://github.com/hollmmes/ai-kullanim-takip`
-
-## Features
+## What's inside
 | | |
 |---|---|
-| 🪟 **Frosted-glass widget** | Always on top, drag to move, double-click for the detailed view |
-| 🔔 **Tray icon** | Usage ring next to the clock; click to show/hide, right-click for a menu |
-| ➖ **Minimize** | To the tray or the taskbar |
-| 🔑 **One-click sign-in** | You never type a password into the app — sign-in happens in your browser |
-| ↕️ **Your own order** | Drag accounts in settings to reorder |
-| 🟢 **Active account badge** | A **CLI** badge marks the account currently signed in to the Codex CLI or Claude Code |
-| 🌍 **6 languages** | Türkçe, English, 中文, Русский, Español, Deutsch |
-| ⬆️ **Auto-update** | One click when a new version is out (SHA-256 verified) |
-| 🚀 **Start with Windows** | Optional |
+| 🏝️ **Island** | A black capsule hanging from the top edge. Hover and it springs open, move away and it closes; click to keep it open. Drag it along the edge (it snaps to the centre) and pick the monitor. |
+| 🎵 **Media** | YouTube Music, Spotify and anything in the Windows media flyout: cover, title, artist, progress, previous / play / next. Closed, it shows the cover, the title and dancing bars. |
+| 🎤 **Synced lyrics** | The current line in the middle, moving with the song ([LRCLIB](https://lrclib.net)). One button turns them on or off. |
+| 📎 **Video** | The paperclip on the cover brings the video you're watching into the island, with the controls on top. Best with *Picture-in-Picture* in YouTube. |
+| 🤖 **AI limits** | 5-hour and weekly usage of several Claude and ChatGPT accounts, with the time until reset. Closed, it shows the accounts signed in to Codex CLI / Claude Code right now. |
+| 🔋 **Device batteries** | ATK / Compx mice on a 2.4 GHz receiver; a warning when it runs low. |
+| 🔔 **Notifications** | Limit renewed, limit almost used up, battery low, pomodoro done. A **+N** badge on the closed island until you look. |
+| ⏱️ **Focus (pomodoro)** | 25/5, 50/10, 15/3; while it runs the closed island shows the time left. |
+| 🪟 **Classic widget** | Prefer the old frosted-glass widget? It's still there. |
+| 🌍 **6 languages** · ⬆️ **Auto-update** · 🚀 **Start with Windows** | |
 
+## Install
+1. Download **`yet-another-widget.exe`** from [Releases](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest).
+2. Run it. It installs itself and shows up in the **Start menu** and in **Settings → Apps**. You can delete the download afterwards.
+3. Turn on **Settings → Appearance → Island mode**. For AI accounts: on the island's **AI** page press **+** → pick the service → sign in in your browser.
+
+> The app isn't signed, so Windows may warn the first time: **More info → Run anyway**.
+>
+> **Using AI Usage Tracker (0.x)?** Just update from inside the app; your sign-ins and settings carry over.
+
+With Rust installed: `cargo install --git https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan`
+
+## Classic widget
 <div align="center">
-<img src="docs/images/settings-en.png" width="300" alt="Accounts"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="Appearance">
+<img src="docs/images/widget-en.png" width="340" alt="Widget"> &nbsp; <img src="docs/images/settings-en.png" width="260" alt="Settings">
 </div>
 
-## Roadmap — the "Island"
-This project started as an AI usage widget. Next, it becomes a floating **island** at the top-center of the screen,
-in the spirit of macOS's Dynamic Island.
+## Privacy
+- Sign-ins and settings stay **on your computer** (`%APPDATA%\AiUsageWidget`).
+- The app only talks to Anthropic and OpenAI (usage limits), GitHub (updates) and lrclib.net (lyrics: only the
+  title, artist and length are sent). No ads, analytics or telemetry.
+- Video and mouse battery are entirely local: the video is a Windows live preview; no image is saved or sent.
+- The AI usage endpoints are unofficial; if the services change them an update may be needed.
 
-| Stage | Scope | Status |
-|---|---|---|
-| 0 | AI usage widget: multiple accounts, tray, 6 languages, auto-update, self-install | ✅ v0.7.1 |
-| 1 | **Island shell:** pill at the top that springs open on hover/click, auto-hide, hotkey, multi-monitor | ⏳ next |
-| 2 | **Modules:** AI usage · 🎵 **Music player** (title, artist, cover, play/pause/next/prev) · 📅 **Clock, date, calendar** · 📝 **Quick notes** · ⏱️ **Timers & stopwatch** | planned |
-| 3 | **System:** CPU/RAM/network graphs, battery, in-island notifications (limit reached, timer done, note reminder), downloads, mic/camera indicator | planned |
-| 4 | **Personalization:** enable/reorder modules, themes, plugin structure | idea |
+## Roadmap
+| | Status |
+|---|---|
+| Island, media + lyrics + video, AI limits, mouse battery, notifications, pomodoro | ✅ 1.0 |
+| Bluetooth device batteries (headsets, …), more mouse / headset brands | ⏳ next |
+| System info (CPU / RAM / network), quick notes, calendar | planned |
+| Turn modules on/off and reorder them, themes | idea |
 
 Inspired by [notchX](https://github.com/rahozosman/notchX); it has no license, so none of its code is used —
-everything is written from scratch in Rust. Technical plan (Turkish): [docs/GELISTIRME.md](docs/GELISTIRME.md).
+everything is written from scratch in Rust.
 
 **Docs:** [Changelog](CHANGELOG.md) (Turkish) · [Development notes](docs/GELISTIRME.md) (Turkish)
 
-## Privacy
-- Sign-ins are stored **only on your computer** (`%APPDATA%\AiUsageWidget`).
-- The app only talks to Anthropic, OpenAI and GitHub (for updates). No ads, analytics or telemetry.
-- The usage endpoints are unofficial; if a service changes them, an update may be needed.
-
 ## Help translate
-All UI text lives in one file: [`src/i18n.rs`](src/i18n.rs). Add your language to `LANGS`, add a column to every row
-and open a pull request. Missing strings fall back to English.
+All texts live in one file: [`src/i18n.rs`](src/i18n.rs). Add your language to `LANGS`, add a column to every row
+and open a pull request. Missing texts show in English.
 
 ## Open source
-MIT licensed, written in Rust ([egui](https://github.com/emilk/egui)). Bugs and ideas: [Issues](https://github.com/hollmmes/ai-kullanim-takip/issues).
+MIT licensed, written in Rust ([egui](https://github.com/emilk/egui)). Bugs and ideas:
+[Issues](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/issues).
 
 <details>
 <summary>For developers</summary>
 
 ```powershell
-cargo run --release                  # run
-cargo run --release -- --demo        # try with fake data (no network, nothing saved)
-ai-kullanim-takip.exe --check        # print every account's usage to the console
+cargo run --release                                  # run
+cargo run --release -- --demo --island --portable    # island with fake data (nothing is saved)
+yet-another-widget.exe --check                       # print the accounts' usage
+yet-another-widget.exe --media                       # print what's playing
+yet-another-widget.exe --devices                     # print device batteries
 ```
-New release: bump `version` in `Cargo.toml`, then `git tag vX.Y.Z && git push --tags`. GitHub Actions builds the exe and attaches it.
+New release: bump `version` in `Cargo.toml`, `git tag vX.Y.Z && git push --tags`. GitHub Actions builds the exe and attaches it.
 </details>

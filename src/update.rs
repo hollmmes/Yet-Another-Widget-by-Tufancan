@@ -1,6 +1,7 @@
 //! Self-update from GitHub Releases.
 //!
-//! The release workflow uploads `ai-kullanim-takip.exe` and `ai-kullanim-takip.exe.sha256`.
+//! The release workflow uploads `yet-another-widget.exe` + `.sha256` (and the same file under
+//! the 0.x name `ai-kullanim-takip.exe`, which older versions look for).
 //! Updating: download → verify SHA-256 → rename the running exe to `.old` → put the new one
 //! in its place → start it → exit. The `.old` file is deleted on the next start.
 
@@ -8,9 +9,9 @@ use serde_json::Value;
 use std::io::Read;
 use std::time::Duration;
 
-pub const REPO: &str = "hollmmes/ai-kullanim-takip";
+pub const REPO: &str = "hollmmes/Yet-Another-Widget-by-Tufancan";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const ASSET: &str = "ai-kullanim-takip.exe";
+const ASSET: &str = "yet-another-widget.exe";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -23,7 +24,7 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(120))
         .redirects(5) // asset downloads redirect to GitHub's CDN
-        .user_agent(concat!("ai-kullanim-takip/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("yet-another-widget/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 

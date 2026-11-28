@@ -1,13 +1,54 @@
 # Değişiklik günlüğü
 
 Her sürümde neyin değiştiğini ve neden değiştiğini anlatır. Teknik ayrıntılar ve alınan dersler için
-[docs/GELISTIRME.md](docs/GELISTIRME.md) dosyasına bak. Sürümler [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases) sayfasında.
-
-## Sıradaki hedef: "Ada" (v1.0)
-Widget, ekranın üst ortasında yüzen bir **ada**ya dönüşecek. AI kullanımının yanına müzik çalar, saat ve takvim,
-hızlı not, zamanlayıcı ve sistem bilgileri gelecek. Ayrıntılar README'deki **Yol haritası** bölümünde.
+[docs/GELISTIRME.md](docs/GELISTIRME.md) dosyasına bak. Sürümler [Releases](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases) sayfasında.
 
 ---
+
+## 1.0.0 — 2026-11-28
+**Yeni ad: Yet Another Widget by Tufancan.** Uygulama artık yalnızca bir AI kullanım widget'ı değil;
+ekranın üst kenarında duran, Dynamic Island tarzı bir **ada**.
+
+**Ad ve dağıtım**
+- Ad, simge (üstte asılı ada kapsülü), exe (`yet-another-widget.exe`) ve GitHub deposu
+  (`hollmmes/Yet-Another-Widget-by-Tufancan`) değişti. Ayar ve giriş klasörü, kayıt defteri anahtarları ve
+  kurulum klasörü aynı kaldı: 0.x'ten gelenlerin hesapları ve ayarları korunuyor.
+- 0.x sürümleri güncellemeyi eski adla (`ai-kullanim-takip.exe`) arıyor; sürüme aynı exe bu adla da
+  ekleniyor. Güncellenen kopya kendini yeni adla yeniden kuruyor, eski exe ve Başlat menüsü kısayolu siliniyor.
+
+**Ada (Ayarlar → Görünüm → Ada modu)**
+- Ekranın üst kenarına yapışık siyah kapsül; iki yanda içe kıvrılan "omuzlar" animasyon sırasında hızla
+  orantılı uzuyor (balçık etkisi). Üzerine gelince yaylı bir animasyonla açılıyor, uzaklaşınca kapanıyor;
+  tıklayınca açık kalıyor, başka yere tıklayınca ya da Esc'e basınca kapanıyor. Kapanırken önce yazılar
+  kayboluyor, sonra kapsül küçülüyor.
+- Kenar boyunca sağa sola (ve başka monitöre) sürüklenebiliyor, ortaya yaklaşınca yapışıyor; ayarlardan
+  monitör seçilebiliyor. Kapsülün dışındaki alan tıklamayı alttaki pencerelere geçiriyor.
+- Sayfalar: **Medya**, **AI**, **Odak**; zil ile **Bildirimler**. Ayarlar adanın içinde açılıyor.
+- **Medya:** Windows'un medya paneliyle aynı kaynak (YouTube Müzik, Spotify, …): kapak, şarkı, sanatçı,
+  ilerleme (kapağın renginde), önceki / oynat-duraklat / sonraki.
+- **Şarkı sözleri:** LRCLIB'den (lrclib.net) zamanlı sözler; söylenen satır ortada, satırdan satıra kayıyor.
+  Kontrollerin yanındaki butonla açılıp kapanıyor (ayar olarak saklanıyor). Sunucuya yalnızca şarkı adı,
+  sanatçı ve süre gidiyor.
+- **Video (kapaktaki ataç):** videoyu oynatan pencere Windows'un canlı önizlemesiyle (DWM thumbnail) adanın
+  arkasındaki ayrı bir pencerede gösteriliyor; ada o bölgede şeffaf, kontroller videonun üstünde. Ataç açıkken
+  ada kendiliğinden kapanmıyor. Kaynak: resim-içinde-resim penceresi (en iyisi), oynatıcı uygulamalar
+  (pencerenin tamamı) ya da tarayıcı sekmesi (sayfa alanı UI Automation ile, oynatıcı pencerenin
+  görüntüsünden arka plan rengine göre bulunuyor; olmazsa YouTube'un sayfa düzeninden hesaplanıyor).
+- **Anlık durumlar (kapalıyken):** müzik çalarken kapak + şarkı + dans eden çubuklar; pomodoro çalışırken
+  halka + kalan süre; yoksa saat ve Codex CLI / Claude Code'da o an açık hesapların 5 saatlik kullanımı.
+- **Bildirimler:** limit yenilendi (5 saatlik / haftalık), limite yaklaşıldı, şarj azaldı, pomodoro bitti.
+  Önce 5 sn'lik bant, sonra bakılana kadar kırmızı **+N** rozeti; tıklayınca doğrudan liste açılıyor.
+- **Odak (pomodoro):** 25/5, 50/10, 15/3; başlat/duraklat, sıfırla, atla, tur sayacı.
+- **Cihaz şarjları:** ATK / Compx fare alıcıları (hub.atk.pro'nun kullandığı salt-okur sorgu, 90 sn'de bir).
+  Havit Fuxi-H3 kulaklığın alıcısı (Weltrend/XiiSound 040B:0897) şarjı hiçbir şekilde bildirmiyor.
+- Teknik: sabit, saydam pencere; imleç `GetCursorPos` ile okunuyor, kapsül dışındayken `MousePassthrough`.
+  Boşta işlemci kullanımı bir çekirdeğin %1'inin altında. Mod değişince uygulama kendini yeniden başlatıyor.
+- Hata ayıklama: `--media` (şu an çalan), `--devices` (cihaz şarjları).
+
+**Düzeltmeler**
+- Ada modunda ayarları kaydetmek buğulu cam efektini bütün pencereye uyguluyordu.
+- Adanın üstünde birkaç piksellik boşluk kalıyordu (artık pencerenin değil içerik alanının köşesi hizalanıyor).
+- Güncellemeden sonra yeni süreç, kapanmakta olan eskisini "zaten açık" sanabiliyordu.
 
 ## 0.7.2 — 2026-11-28
 **Claude haftalık verisi takılı kalmasın, haftalık sıfırlanma görünsün.**

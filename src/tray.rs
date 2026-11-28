@@ -140,23 +140,43 @@ pub fn app_icon_rgba(size: u32) -> Vec<u8> {
             if cov <= 0.0 {
                 continue;
             }
-            // Navy → violet diagonal gradient.
+            // Indigo → violet diagonal gradient.
             let t = (fx + fy) / (2.0 * s);
-            let bg = [28.0 + 40.0 * t, 30.0 + 10.0 * t, 52.0 + 50.0 * t];
+            let bg = [44.0 + 70.0 * t, 46.0 + 14.0 * t, 120.0 + 90.0 * t];
             let i = ((y * size + x) * 4) as usize;
-            // Anti-aliased ring drawn directly at 78% of the ring icon's size.
             let mut col = bg;
-            let (dx, dy) = (fx - c, fy - c);
-            let d = (dx * dx + dy * dy).sqrt();
-            let (r_out, r_in) = (s * 0.47 * 0.78, s * 0.30 * 0.78);
-            let rc = ((r_out - d + 0.5).clamp(0.0, 1.0)) * ((d - r_in + 0.5).clamp(0.0, 1.0));
-            if rc > 0.0 {
-                let ang = (dx.atan2(-dy) / std::f32::consts::TAU + 1.0) % 1.0;
-                let (rgb, a) = if ang <= 0.70 { ([60.0, 215.0, 165.0], 1.0) } else { ([200.0, 200.0, 205.0], 0.43) };
-                let a = a * rc;
+            let mut over = |rgb: [f32; 3], a: f32| {
                 for k in 0..3 {
                     col[k] = col[k] * (1.0 - a) + rgb[k] * a;
                 }
+            };
+            // A black island capsule floating near the top, like the app itself.
+            let (pcx, pcy) = (c, s * 0.36);
+            let (phw, phh) = (s * 0.34, s * 0.125);
+            let pill = |px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32| {
+                // Signed distance to a horizontal capsule.
+                let qx = ((px - cx).abs() - (hw - hh)).max(0.0);
+                let qy = py - cy;
+                (qx * qx + qy * qy).sqrt() - hh
+            };
+            let d_pill = pill(fx, fy, pcx, pcy, phw, phh);
+            // Soft shadow under it.
+            let sh = (1.0 - (pill(fx, fy - s * 0.03, pcx, pcy, phw, phh) / (s * 0.09)).clamp(0.0, 1.0)) * 0.35;
+            over([10.0, 8.0, 30.0], sh);
+            over([6.0, 6.0, 9.0], (0.5 - d_pill).clamp(0.0, 1.0));
+            if d_pill < 0.5 {
+                // Live activity inside: a white line (left) and a green dot (right).
+                let line = pill(fx, fy, pcx - s * 0.07, pcy, s * 0.15, s * 0.028);
+                over([235.0, 236.0, 242.0], (0.5 - line).clamp(0.0, 1.0));
+                let (gx, gy) = (fx - (pcx + s * 0.21), fy - pcy);
+                let dot = (gx * gx + gy * gy).sqrt() - s * 0.058;
+                over([70.0, 225.0, 150.0], (0.5 - dot).clamp(0.0, 1.0));
+            }
+            // Three faint "content" bars below, hinting at the open island.
+            for (k, w) in [(0.0, 0.52), (1.0, 0.40), (2.0, 0.30)] {
+                let by = s * 0.60 + k * s * 0.105;
+                let bar = pill(fx, fy, c - s * (0.52 - w) / 2.0, by, s * w / 2.0, s * 0.03);
+                over([255.0, 255.0, 255.0], (0.5 - bar).clamp(0.0, 1.0) * (0.42 - k * 0.1));
             }
             px[i] = col[0] as u8;
             px[i + 1] = col[1] as u8;

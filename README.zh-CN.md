@@ -1,76 +1,64 @@
 <div align="center">
 
-# AI 用量追踪
+<img src="assets/icon-256.png" width="96" alt="">
 
-**一个在桌面上显示 Claude 和 ChatGPT 账号每小时与每周限额的小组件。**
+# Yet Another Widget by Tufancan
+
+**Windows 上的灵动岛。** 它停在屏幕顶部边缘：音乐、歌词、视频、AI 用量额度、设备电量、通知和番茄钟，集中在一处。
 
 [Türkçe](README.md) · [English](README.en.md) · **中文** · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md)
 
-[![Release](https://img.shields.io/github/v/release/hollmmes/ai-kullanim-takip)](https://github.com/hollmmes/ai-kullanim-takip/releases/latest)
+[![Release](https://img.shields.io/github/v/release/hollmmes/Yet-Another-Widget-by-Tufancan)](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-<img src="docs/images/desktop-en.png" width="760" alt="桌面上的小组件和托盘图标">
+<img src="docs/images/island-media-en.png" width="600" alt="展开的灵动岛：正在播放和同步歌词">
 
-<img src="docs/images/widget-en.png" width="340" alt="小组件"> &nbsp; <img src="docs/images/detailed-en.png" width="260" alt="详细视图">
+<img src="docs/images/island-ai-en.png" width="400" alt="AI 额度"> &nbsp; <img src="docs/images/island-focus-en.png" width="400" alt="番茄钟">
 
 </div>
-
-## 它能做什么？
-如果你有多个 Claude 或 ChatGPT 账号，一眼就能看到每个账号还剩多少额度：
-
-- **5 小时用量** —— 进度条、百分比和距离重置的时间
-- **本周剩余** —— 额度变少时变黄，再变红
-- **账号数量不限** —— 例如 4 个 ChatGPT + 2 个 Claude
-
-## 安装
-1. 从 [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest) 下载 **`ai-kullanim-takip.exe`**。
-2. 运行它——它会自动安装，并出现在**开始菜单**和**设置 → 应用**中。之后可以删除下载的文件。
-3. 鼠标移到小组件上 → **➕** → 选择服务 → 在浏览器中登录。完成。
-
-> 程序没有代码签名，Windows 首次运行时可能会提示：**更多信息 → 仍要运行**。
-
-已安装 Rust：`cargo install --git https://github.com/hollmmes/ai-kullanim-takip`
 
 ## 功能
 | | |
 |---|---|
-| 🪟 **毛玻璃小组件** | 始终置顶，拖动移动，双击切换详细视图 |
-| 🔔 **托盘图标** | 时钟旁的用量圆环；单击显示/隐藏，右键打开菜单 |
-| ➖ **最小化** | 最小化到托盘或任务栏 |
-| 🔑 **一键登录** | 不在应用中输入密码，登录在浏览器中完成 |
-| ↕️ **自定义顺序** | 在设置中拖动账号排序 |
-| 🟢 **当前账号标记** | 在 Codex CLI 或 Claude Code 当前登录的账号旁显示 **CLI** 标记 |
-| 🌍 **6 种语言** | Türkçe、English、中文、Русский、Español、Deutsch |
-| ⬆️ **自动更新** | 新版本发布后一键更新（SHA-256 校验） |
-| 🚀 **开机启动** | 可选 |
+| 🏝️ **灵动岛** | 挂在屏幕顶部边缘的黑色胶囊。鼠标悬停时弹性展开，移开后收起；点击可保持展开。可沿边缘左右拖动（靠近中间会吸附），可选择显示器。 |
+| 🎵 **媒体** | YouTube Music、Spotify 以及 Windows 媒体面板中的一切：封面、标题、艺人、进度、上一首 / 播放 / 下一首。收起时显示封面、标题和跳动的音柱。 |
+| 🎤 **同步歌词** | 当前唱到的一行在中间，随歌曲滚动（[LRCLIB](https://lrclib.net)）。一键开关。 |
+| 📎 **视频** | 点封面上的回形针，正在看的视频就进入灵动岛，控制按钮浮在上面。在 YouTube 中使用*画中画*效果最好。 |
+| 🤖 **AI 额度** | 多个 Claude 和 ChatGPT 账号的 5 小时与每周用量及重置倒计时。收起时显示 Codex CLI / Claude Code 当前登录的账号。 |
+| 🔋 **设备电量** | 使用 2.4 GHz 接收器的 ATK / Compx 鼠标；电量低时提醒。 |
+| 🔔 **通知** | 额度已重置、额度快用完、电量低、番茄钟结束。收起的灵动岛上会一直显示 **+N**，直到你查看。 |
+| ⏱️ **专注（番茄钟）** | 25/5、50/10、15/3；计时时收起的灵动岛显示剩余时间。 |
+| 🪟 **经典小组件** | 仍可使用原来的毛玻璃小组件。 |
+| 🌍 **6 种语言** · ⬆️ **自动更新** · 🚀 **开机启动** | |
 
-<div align="center">
-<img src="docs/images/settings-en.png" width="300" alt="账号"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="外观">
-</div>
+## 安装
+1. 在 [Releases](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest) 下载 **`yet-another-widget.exe`**。
+2. 运行，它会自动安装，并出现在**开始菜单**和**设置 → 应用**中。
+3. 打开**设置 → 外观 → 灵动岛模式**。AI 账号：在 **AI** 页点 **+** → 选择服务 → 在浏览器中登录。
 
-## 路线图 ——「灵动岛」
-本项目最初是一个 AI 用量小组件，下一步将变成屏幕顶部中央的悬浮**岛**，类似 macOS 的灵动岛。
-
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| 0 | AI 用量小组件：多账号、托盘、6 种语言、自动更新、自动安装 | ✅ v0.7.1 |
-| 1 | **岛的框架**：顶部胶囊，悬停/点击时弹性展开，自动隐藏，快捷键，多显示器 | ⏳ 下一步 |
-| 2 | **模块**：AI 用量 · 🎵 **音乐播放器**（歌名、歌手、封面、播放/暂停/切歌）· 📅 **时钟、日期、日历** · 📝 **快速笔记** · ⏱️ **计时器与秒表** | 计划中 |
-| 3 | **系统**：CPU/内存/网络图表、电池、岛内通知、下载、麦克风/摄像头指示 | 计划中 |
-| 4 | **个性化**：启用/排序模块、主题、插件结构 | 构想 |
-
-灵感来自 [notchX](https://github.com/rahozosman/notchX)；该项目没有许可证，因此不使用其任何代码，全部用 Rust 从零编写。
-
-**文档**：[更新日志](CHANGELOG.md)（土耳其语）· [开发笔记](docs/GELISTIRME.md)（土耳其语）
+> 程序未签名，首次运行时 Windows 可能提示：**更多信息 → 仍要运行**。
+>
+> **正在使用 AI 用量追踪（0.x）？** 在应用内更新即可，登录信息和设置都会保留。
 
 ## 隐私
-- 登录信息**只保存在你的电脑上**（`%APPDATA%\AiUsageWidget`）。
-- 应用只连接 Anthropic、OpenAI 和 GitHub（用于更新）。没有广告、统计或遥测。
-- 使用的接口不是官方公开接口；如果服务方修改，可能需要更新应用。
+- 登录信息和设置**只保存在你的电脑上**（`%APPDATA%\AiUsageWidget`）。
+- 只连接 Anthropic 和 OpenAI（额度）、GitHub（更新）以及 lrclib.net（歌词：只发送标题、艺人和时长）。没有广告、分析或遥测。
+- 视频和鼠标电量完全在本地：视频是 Windows 的实时预览，不保存、不发送任何画面。
 
-## 参与翻译
-所有界面文字都在一个文件里：[`src/i18n.rs`](src/i18n.rs)。在 `LANGS` 中添加语言，为每一行添加一列，然后提交 Pull Request。缺失的文字会显示英文。
+## 路线图
+| | 状态 |
+|---|---|
+| 灵动岛、媒体 + 歌词 + 视频、AI 额度、鼠标电量、通知、番茄钟 | ✅ 1.0 |
+| 蓝牙设备电量（耳机等）、更多鼠标 / 耳机品牌 | ⏳ 下一步 |
+| 系统信息（CPU / 内存 / 网络）、快速笔记、日历 | 计划中 |
+
+灵感来自 [notchX](https://github.com/rahozosman/notchX)；它没有许可证，因此未使用其任何代码。
+
+**文档：** [更新日志](CHANGELOG.md)（土耳其语）· [开发笔记](docs/GELISTIRME.md)（土耳其语）
+
+## 帮助翻译
+所有文字都在 [`src/i18n.rs`](src/i18n.rs)：把语言加入 `LANGS`，为每行加一列，然后提交 pull request。
 
 ## 开源
-MIT 许可证，使用 Rust 编写（[egui](https://github.com/emilk/egui)）。问题与建议请提交 [Issues](https://github.com/hollmmes/ai-kullanim-takip/issues)。
+MIT 许可证，使用 Rust 编写（[egui](https://github.com/emilk/egui)）。问题与建议：[Issues](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/issues)。

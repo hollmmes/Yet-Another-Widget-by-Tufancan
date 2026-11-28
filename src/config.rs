@@ -72,6 +72,18 @@ pub struct Settings {
     /// Show a taskbar button (applies on next start).
     #[serde(default)]
     pub taskbar: bool,
+    /// Island mode: a capsule at the top centre of the screen instead of the widget.
+    #[serde(default)]
+    pub island: bool,
+    /// Monitor the island sits on (`\\.\DISPLAYn`); None = primary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_monitor: Option<String>,
+    /// Horizontal position on that monitor (0..1 of its width); None = centred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_x: Option<f32>,
+    /// Show synced lyrics on the island's media page.
+    #[serde(default = "yes")]
+    pub lyrics: bool,
 }
 
 fn auto() -> String {
@@ -96,6 +108,10 @@ impl Default for Settings {
             lang: auto(),
             tray: true,
             taskbar: false,
+            island: false,
+            island_monitor: None,
+            island_x: None,
+            lyrics: true,
         }
     }
 }

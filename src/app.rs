@@ -14,6 +14,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod island;
+
 #[derive(Default, Clone)]
 pub struct AccState {
     pub usage: Option<Usage>,
@@ -74,6 +76,12 @@ pub struct WidgetApp {
     scene: Option<demo::Scene>,
     /// Identities currently signed in to the Codex CLI / Claude Code.
     cli: Arc<Mutex<CliIds>>,
+    /// Island mode state (None = classic widget).
+    island: Option<island::Island>,
+    /// Restart requested (widget ↔ island switch).
+    restart: bool,
+    /// Running as the island (also when started with `--island`).
+    island_mode: bool,
 }
 
 #[derive(Default, Clone)]
@@ -245,11 +253,15 @@ impl WidgetApp {
         if demo {
             config.settings.lang = crate::i18n::current_code().into();
         }
-        if !demo {
+        let island_mode = config.settings.island || args.iter().any(|a| a == "--island");
+        if !demo && !island_mode {
             std::thread::spawn(fix_autostart_path);
             apply_glass(cc, config.settings.opacity);
         }
         let hwnd = hwnd_of(cc);
+        if let (true, Some(h)) = (island_mode, hwnd) {
+            island::prepare_window(h);
+        }
         let want_tray = config.settings.tray && !demo;
         let cfg = Arc::new(Mutex::new(config));
         let states: States = Arc::new(Mutex::new(if demo { demo::states() } else { HashMap::new() }));
@@ -312,6 +324,9 @@ impl WidgetApp {
             shot,
             scene: (demo && args.iter().any(|a| a == "--desktop")).then(|| demo::Scene::new(&cc.egui_ctx)),
             cli,
+            island: island_mode.then(|| island::Island::new(&cc.egui_ctx, args.iter().any(|a| a == "--expanded"), demo)),
+            restart: false,
+            island_mode,
         };
         // `--settings [hesaplar|gorunum|hakkinda]` opens the settings page right away.
         if let Some(i) = args.iter().position(|a| a == "--settings") {
@@ -479,7 +494,8 @@ impl WidgetApp {
             })
         });
         if let Some(img) = img {
-            if let Err(e) = demo::save_png(&img, path) {
+            let r = if self.island_mode { demo::save_png_island(&img, path) } else { demo::save_png(&img, path) };
+            if let Err(e) = r {
                 eprintln!("screenshot failed: {e}");
             }
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -1183,6 +1199,37 @@ impl WidgetApp {
         ui.spacing_mut().slider_width = 150.0;
 
         group_title(ui, tr("g_widget"));
+        setting_row(ui, tr("island_mode"), tr("island_sub"), |ui| {
+            toggle(ui, &mut s.island);
+        });
+        if s.island || self.island_mode {
+            setting_row(ui, tr("island_position"), tr("island_position_sub"), |ui| {
+                if ui.add(segment(tr("island_center"), s.island_x.is_none())).clicked() {
+                    s.island_x = None;
+                }
+            });
+            setting_row(ui, tr("island_monitor"), "", |ui| {
+                let mons = island::monitors();
+                let label = |i: usize, m: &island::Monitor| {
+                    let (w, h) = (m.rect[2] - m.rect[0], m.rect[3] - m.rect[1]);
+                    let mut s = format!("{} · {w}×{h}", tf("monitor_n", i + 1));
+                    if m.primary {
+                        s += &format!(" · {}", tr("monitor_primary_short"));
+                    }
+                    s
+                };
+                let current = match &s.island_monitor {
+                    None => tr("monitor_primary").to_string(),
+                    Some(n) => mons.iter().enumerate().find(|(_, m)| &m.name == n).map(|(i, m)| label(i, m)).unwrap_or_else(|| tr("monitor_primary").into()),
+                };
+                egui::ComboBox::from_id_salt("island_monitor").selected_text(current).width(190.0).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.island_monitor, None, tr("monitor_primary"));
+                    for (i, m) in mons.iter().enumerate() {
+                        ui.selectable_value(&mut s.island_monitor, Some(m.name.clone()), label(i, m));
+                    }
+                });
+            });
+        }
         setting_row(ui, tr("always_on_top"), tr("on_top_sub"), |ui| {
             toggle(ui, &mut s.always_on_top);
         });
@@ -1298,6 +1345,10 @@ impl WidgetApp {
 
     fn commit(&mut self, draft: &mut Config) {
         let mut c = self.cfg.lock().unwrap();
+        // Switching between widget and island needs a new window → restart.
+        if c.settings.island != draft.settings.island && !self.demo {
+            self.restart = true;
+        }
         draft.settings.pos = c.settings.pos;
         // Identities may have been bound by the worker after the draft was copied.
         for a in draft.accounts.iter_mut().filter(|a| a.identity.is_none()) {
@@ -1306,7 +1357,9 @@ impl WidgetApp {
         *c = draft.clone();
         c.save();
         drop(c);
-        if let Some(h) = self.hwnd {
+        // Frosted glass is for the widget only: on the island it would blur the whole
+        // (otherwise invisible) window.
+        if let (Some(h), None) = (self.hwnd, &self.island) {
             if !self.demo {
                 accent(h, 4, glass_tint(draft.settings.opacity));
             }
@@ -1779,6 +1832,19 @@ impl eframe::App for WidgetApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_tray(ctx);
         self.poll_logins();
+        if std::mem::take(&mut self.restart) {
+            // The new process waits for this one to exit (--updated), then takes over.
+            if let Ok(exe) = std::env::current_exe() {
+                let mut cmd = std::process::Command::new(exe);
+                cmd.arg("--updated");
+                if std::env::args().any(|a| a == "--portable") {
+                    cmd.arg("--portable");
+                }
+                if cmd.spawn().is_ok() {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1786,6 +1852,11 @@ impl eframe::App for WidgetApp {
         self.handle_shot(&ctx);
         if self.scene.is_some() {
             self.desktop_ui(ui);
+            return;
+        }
+        if let Some(mut isl) = self.island.take() {
+            isl.ui(self, ui);
+            self.island = Some(isl);
             return;
         }
         let settings = self.cfg.lock().unwrap().settings.clone();

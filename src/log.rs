@@ -1,10 +1,10 @@
-//! Tiny append-only log at %APPDATA%\AiUsageWidget\ai-kullanim-takip.log (rotated at 512 KB).
+//! Tiny append-only log at %APPDATA%\AiUsageWidget\yet-another-widget.log (rotated at 512 KB).
 //! Never logs tokens: only events, errors and file paths.
 
 use std::io::Write;
 
 fn path() -> std::path::PathBuf {
-    crate::config::app_dir().join("ai-kullanim-takip.log")
+    crate::config::app_dir().join("yet-another-widget.log")
 }
 
 pub fn log(msg: impl AsRef<str>) {

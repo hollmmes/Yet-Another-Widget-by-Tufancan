@@ -7,6 +7,11 @@
 //!   exist (once per version).
 //! - `--uninstall` → asks, removes shortcut / startup entry / uninstall entry / program folder,
 //!   and optionally the sign-ins and settings.
+//!
+//! The folder, registry keys and data folder keep their 0.x ("AI Kullanım Takip") names so
+//! sign-ins and settings carry over; only the exe and what the user sees were renamed in 1.0.
+//! A 0.x install updates its `ai-kullanim-takip.exe` in place; that copy then re-installs itself
+//! as `yet-another-widget.exe` and the old file and shortcut are cleaned up.
 
 use crate::i18n::t;
 use crate::log::log;
@@ -17,7 +22,9 @@ use std::process::Command;
 const NO_WINDOW: u32 = 0x0800_0000;
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AiKullanimTakip";
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const EXE_NAME: &str = "ai-kullanim-takip.exe";
+const EXE_NAME: &str = "yet-another-widget.exe";
+/// The exe name before 1.0.
+const LEGACY_EXE: &str = "ai-kullanim-takip.exe";
 
 pub fn install_dir() -> PathBuf {
     dirs::data_local_dir().unwrap_or_default().join("Programs").join("AiKullanimTakip")
@@ -97,6 +104,20 @@ fn ps_quote(s: &str) -> String {
 /// Start menu shortcut + "Apps" entry. Cheap no-op when already done for this version.
 pub fn register() {
     let exe = installed_exe();
+    // Left over from a 0.x install (that copy may still be exiting: retry for a bit).
+    let legacy = install_dir().join(LEGACY_EXE);
+    if legacy.exists() {
+        std::thread::spawn(move || {
+            for _ in 0..20 {
+                let _ = std::fs::remove_file(legacy.with_extension("old.exe"));
+                if std::fs::remove_file(&legacy).is_ok() || !legacy.exists() {
+                    log("removed the 0.x exe");
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        });
+    }
     let marker = install_dir().join(".registered");
     let stamp = format!("{}|{}", crate::update::VERSION, crate::i18n::current_code());
     if std::fs::read_to_string(&marker).ok().as_deref() == Some(stamp.as_str()) && shortcut_path().exists() {
@@ -111,6 +132,7 @@ pub fn register() {
             if p.extension().is_some_and(|x| x == "lnk") && p != shortcut_path() {
                 // Only our own shortcuts: they point at our exe. Cheap check by name list.
                 let n = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                // 0.x names (all languages) and the temporary name used while saving.
                 if ["AI Kullanım Takip", "AI Kullanim Takip", "AiKullanimTakip.tmp", "AI Usage Tracker", "AI 用量追踪", "Трекер лимитов ИИ", "Monitor de uso de IA", "KI-Nutzungsmonitor"]
                     .contains(&n.as_str())
                 {
@@ -141,7 +163,7 @@ pub fn register() {
     let entries: [(&str, &str, String); 10] = [
         ("DisplayName", "REG_SZ", t("app_name").to_string()),
         ("DisplayVersion", "REG_SZ", crate::update::VERSION.to_string()),
-        ("Publisher", "REG_SZ", "hollmmes".into()),
+        ("Publisher", "REG_SZ", "Tufancan".into()),
         ("DisplayIcon", "REG_SZ", format!("{},0", exe.display())),
         ("InstallLocation", "REG_SZ", install_dir().display().to_string()),
         ("UninstallString", "REG_SZ", format!("\"{}\" --uninstall", exe.display())),
@@ -179,10 +201,12 @@ pub fn uninstall() {
 
     // Stop other running copies.
     let me = std::process::id().to_string();
-    let _ = Command::new("taskkill")
-        .args(["/F", "/IM", EXE_NAME, "/FI", &format!("PID ne {me}")])
-        .creation_flags(NO_WINDOW)
-        .output();
+    for name in [EXE_NAME, LEGACY_EXE] {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/IM", name, "/FI", &format!("PID ne {me}")])
+            .creation_flags(NO_WINDOW)
+            .output();
+    }
 
     let _ = std::fs::remove_file(shortcut_path());
     reg(&["delete", RUN_KEY, "/v", "AiUsageWidget", "/f"]);

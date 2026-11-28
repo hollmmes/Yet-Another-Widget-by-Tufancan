@@ -1,77 +1,66 @@
 <div align="center">
 
-# Monitor de uso de IA
+<img src="assets/icon-256.png" width="96" alt="">
 
-**Un pequeño widget de escritorio que muestra los límites por horas y semanales de tus cuentas de Claude y ChatGPT.**
+# Yet Another Widget by Tufancan
+
+**Una isla al estilo Dynamic Island para Windows.** Vive en el borde superior de la pantalla: música, letras,
+vídeo, límites de uso de IA, baterías de dispositivos, notificaciones y un pomodoro en un solo lugar.
 
 [Türkçe](README.md) · [English](README.en.md) · [中文](README.zh-CN.md) · [Русский](README.ru.md) · **Español** · [Deutsch](README.de.md)
 
-[![Release](https://img.shields.io/github/v/release/hollmmes/ai-kullanim-takip)](https://github.com/hollmmes/ai-kullanim-takip/releases/latest)
+[![Release](https://img.shields.io/github/v/release/hollmmes/Yet-Another-Widget-by-Tufancan)](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
 
-<img src="docs/images/desktop-en.png" width="760" alt="El widget y el icono de la bandeja en el escritorio">
+<img src="docs/images/island-media-en.png" width="600" alt="Isla abierta: lo que suena con la letra sincronizada">
 
-<img src="docs/images/widget-en.png" width="340" alt="Widget"> &nbsp; <img src="docs/images/detailed-en.png" width="260" alt="Vista detallada">
+<img src="docs/images/island-ai-en.png" width="400" alt="Límites de IA"> &nbsp; <img src="docs/images/island-focus-en.png" width="400" alt="Pomodoro">
 
 </div>
 
-## ¿Para qué sirve?
-Si tienes varias cuentas de Claude o ChatGPT, ve de un vistazo cuánto te queda en cada una:
-
-- **Uso de 5 horas**: barra, porcentaje y tiempo hasta el reinicio
-- **Restante semanal**: se vuelve amarillo y luego rojo cuando queda poco
-- **Cuentas ilimitadas**: por ejemplo 4 de ChatGPT + 2 de Claude
-
-## Instalación
-1. Descarga **`ai-kullanim-takip.exe`** desde [Releases](https://github.com/hollmmes/ai-kullanim-takip/releases/latest).
-2. Ejecútalo: se instala solo y aparece en el **menú Inicio** y en **Configuración → Aplicaciones**. Después puedes borrar el archivo descargado.
-3. Pasa el ratón por el widget → **➕** → elige el servicio → inicia sesión en el navegador. Listo.
-
-> La aplicación no está firmada, así que Windows puede avisar la primera vez: **Más información → Ejecutar de todas formas**.
-
-Con Rust instalado: `cargo install --git https://github.com/hollmmes/ai-kullanim-takip`
-
-## Funciones
+## ¿Qué incluye?
 | | |
 |---|---|
-| 🪟 **Widget de cristal esmerilado** | Siempre visible, arrastra para moverlo, doble clic para la vista detallada |
-| 🔔 **Icono en la bandeja** | Anillo de uso junto al reloj; clic para mostrar/ocultar, clic derecho para el menú |
-| ➖ **Minimizar** | A la bandeja o a la barra de tareas |
-| 🔑 **Inicio de sesión en un clic** | Nunca escribes la contraseña en la app: se inicia sesión en el navegador |
-| ↕️ **Tu propio orden** | Arrastra las cuentas en los ajustes |
-| 🟢 **Insignia de cuenta activa** | Una insignia **CLI** marca la cuenta con sesión abierta en Codex CLI o Claude Code |
-| 🌍 **6 idiomas** | Türkçe, English, 中文, Русский, Español, Deutsch |
-| ⬆️ **Actualización automática** | Con un clic, verificada con SHA-256 |
-| 🚀 **Iniciar con Windows** | Opcional |
+| 🏝️ **Isla** | Una cápsula negra colgando del borde superior. Al pasar el ratón se abre con un rebote; al alejarte se cierra; con un clic se queda abierta. Se arrastra por el borde (se ajusta al centro) y puedes elegir el monitor. |
+| 🎵 **Multimedia** | YouTube Music, Spotify y todo lo que aparece en el panel multimedia de Windows: portada, título, artista, progreso, anterior / reproducir / siguiente. Cerrada: portada, título y barras que bailan. |
+| 🎤 **Letras sincronizadas** | La línea actual en el centro, avanzando con la canción ([LRCLIB](https://lrclib.net)). Un botón las activa o desactiva. |
+| 📎 **Vídeo** | El clip de la portada trae a la isla el vídeo que estás viendo, con los controles encima. Mejor con *imagen en imagen* en YouTube. |
+| 🤖 **Límites de IA** | Uso de 5 horas y semanal de varias cuentas de Claude y ChatGPT, con el tiempo hasta el reinicio. Cerrada: las cuentas activas ahora en Codex CLI / Claude Code. |
+| 🔋 **Baterías** | Ratones ATK / Compx con receptor de 2,4 GHz; aviso cuando queda poca. |
+| 🔔 **Notificaciones** | Límite renovado, límite casi agotado, batería baja, pomodoro terminado. Una insignia **+N** hasta que las mires. |
+| ⏱️ **Enfoque (pomodoro)** | 25/5, 50/10, 15/3; mientras corre, la isla cerrada muestra el tiempo restante. |
+| 🪟 **Widget clásico** | El widget de cristal esmerilado sigue disponible. |
+| 🌍 **6 idiomas** · ⬆️ **Actualización automática** · 🚀 **Iniciar con Windows** | |
 
-<div align="center">
-<img src="docs/images/settings-en.png" width="300" alt="Cuentas"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="Apariencia">
-</div>
+## Instalación
+1. Descarga **`yet-another-widget.exe`** desde [Releases](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/releases/latest).
+2. Ejecútalo: se instala solo y aparece en el **menú Inicio** y en **Configuración → Aplicaciones**.
+3. Activa **Ajustes → Apariencia → Modo isla**. Para cuentas de IA: en la página **IA** pulsa **+** → elige el servicio → inicia sesión en el navegador.
 
-## Hoja de ruta — la «Isla»
-El proyecto empezó como un widget de uso de IA. El siguiente paso: una **isla** flotante en la parte superior
-central de la pantalla, al estilo de la Dynamic Island de macOS.
+> La app no está firmada; Windows puede avisar la primera vez: **Más información → Ejecutar de todas formas**.
+>
+> **¿Usas Monitor de uso de IA (0.x)?** Actualiza desde la app; tus sesiones y ajustes se conservan.
 
-| Etapa | Contenido | Estado |
-|---|---|---|
-| 0 | Widget de uso de IA: varias cuentas, bandeja, 6 idiomas, actualización automática, autoinstalación | ✅ v0.7.1 |
-| 1 | **Base de la isla:** cápsula arriba que se abre con animación elástica al pasar el ratón o hacer clic, autoocultar, atajo de teclado, varios monitores | ⏳ siguiente |
-| 2 | **Módulos:** uso de IA · 🎵 **Reproductor de música** (título, artista, portada, controles) · 📅 **Reloj, fecha, calendario** · 📝 **Notas rápidas** · ⏱️ **Temporizadores y cronómetro** | planeado |
-| 3 | **Sistema:** gráficas de CPU/RAM/red, batería, notificaciones en la isla, descargas, indicador de micrófono/cámara | planeado |
-| 4 | **Personalización:** activar y ordenar módulos, temas, plugins | idea |
+## Privacidad
+- Las sesiones y los ajustes se quedan **en tu equipo** (`%APPDATA%\AiUsageWidget`).
+- Solo se conecta a Anthropic y OpenAI (límites), GitHub (actualizaciones) y lrclib.net (letras: solo título,
+  artista y duración). Sin anuncios, analítica ni telemetría.
+- El vídeo y la batería del ratón son totalmente locales: el vídeo es una vista previa en vivo de Windows; no se guarda ni se envía ninguna imagen.
 
-Inspirado en [notchX](https://github.com/rahozosman/notchX); no tiene licencia, así que no se usa su código: todo se escribe desde cero en Rust.
+## Hoja de ruta
+| | Estado |
+|---|---|
+| Isla, multimedia + letras + vídeo, límites de IA, batería del ratón, notificaciones, pomodoro | ✅ 1.0 |
+| Baterías Bluetooth (auriculares…), más marcas de ratones / auriculares | ⏳ siguiente |
+| Información del sistema (CPU / RAM / red), notas rápidas, calendario | planeado |
+
+Inspirado en [notchX](https://github.com/rahozosman/notchX); no tiene licencia, así que no se usa su código.
 
 **Documentación:** [Registro de cambios](CHANGELOG.md) (en turco) · [Notas de desarrollo](docs/GELISTIRME.md) (en turco)
 
-## Privacidad
-- Los inicios de sesión se guardan **solo en tu equipo** (`%APPDATA%\AiUsageWidget`).
-- La app solo se conecta a Anthropic, OpenAI y GitHub (actualizaciones). Sin anuncios, analítica ni telemetría.
-- Los endpoints usados no son oficiales; si los servicios los cambian, puede hacer falta una actualización.
-
 ## Ayuda con la traducción
-Todos los textos están en un solo archivo: [`src/i18n.rs`](src/i18n.rs). Añade tu idioma a `LANGS`, añade una columna a cada fila y abre un pull request. Los textos que falten se muestran en inglés.
+Todos los textos están en [`src/i18n.rs`](src/i18n.rs): añade tu idioma a `LANGS`, una columna a cada fila y abre un pull request.
 
 ## Código abierto
-Licencia MIT, escrito en Rust ([egui](https://github.com/emilk/egui)). Errores e ideas: [Issues](https://github.com/hollmmes/ai-kullanim-takip/issues).
+Licencia MIT, escrito en Rust ([egui](https://github.com/emilk/egui)). Errores e ideas: [Issues](https://github.com/hollmmes/Yet-Another-Widget-by-Tufancan/issues).

@@ -3,14 +3,18 @@
 mod app;
 mod config;
 mod demo;
+mod devices;
 mod i18n;
 mod install;
 mod instance;
 mod log;
 mod login;
+mod lyrics;
+mod media;
 mod providers;
 mod tray;
 mod update;
+mod video;
 
 use eframe::egui;
 use log::log;
@@ -61,6 +65,14 @@ fn main() -> eframe::Result<()> {
         println!("{}", update::VERSION);
         return Ok(());
     }
+    if has("--media") {
+        media::probe();
+        return Ok(());
+    }
+    if has("--devices") {
+        devices::probe();
+        return Ok(());
+    }
     // Developer helper: regenerate assets/app.ico.
     if let Some(path) = arg_value(&args, "--write-icon") {
         if let Err(e) = tray::write_ico(std::path::Path::new(&path)) {
@@ -104,7 +116,9 @@ fn main() -> eframe::Result<()> {
     // never a second, out-of-date copy. `--portable` (and debug builds) skip this.
     let portable = has("--portable") || cfg!(debug_assertions);
     if !demo && !portable && !install::running_from_install_dir() {
-        if instance::is_running() {
+        // After an update the previous process may still be exiting: don't mistake it for a
+        // running copy (the installed copy started below waits for it).
+        if instance::is_running() && !has("--updated") {
             log("already running → showing it");
             instance::signal_show();
             return Ok(());
@@ -153,7 +167,15 @@ fn main() -> eframe::Result<()> {
     if s.always_on_top && !demo {
         vp = vp.with_always_on_top();
     }
-    if let (Some([x, y]), false) = (s.pos, demo) {
+    let island = s.island || has("--island");
+    if island {
+        // Island: a fixed, mostly transparent, click-through window at the top centre.
+        vp = vp
+            .with_inner_size([app::island::WIN_W, app::island::WIN_H])
+            .with_position(app::island::top_center())
+            .with_always_on_top()
+            .with_taskbar(false);
+    } else if let (Some([x, y]), false) = (s.pos, demo) {
         // A monitor that was unplugged (or isn't up yet) would leave the widget invisible.
         if on_screen(x + 40.0, y + 20.0) {
             vp = vp.with_position([x, y]);

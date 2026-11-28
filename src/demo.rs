@@ -183,6 +183,49 @@ fn blur(src: &[[f32; 3]], w: usize, h: usize, r: usize) -> Vec<[f32; 3]> {
 
 /// Composites the (premultiplied) window capture over a soft gradient so the frosted panel
 /// reads like it does on a desktop; pixels outside the rounded panel stay transparent.
+/// Island screenshots: the whole frame on a dark "desktop" gradient, cropped to the island
+/// (plus a margin) so README images show it hanging from the top edge.
+pub fn save_png_island(img: &eframe::egui::ColorImage, path: &std::path::Path) -> Result<(), String> {
+    let [w, h] = img.size;
+    let (mut x0, mut x1, mut y1) = (w, 0, 0);
+    for (i, p) in img.pixels.iter().enumerate() {
+        if p.a() > 40 {
+            let (x, y) = (i % w, i / w);
+            x0 = x0.min(x);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    if x1 <= x0 {
+        return save_png(img, path);
+    }
+    let pad = 48;
+    let (cx0, cx1) = (x0.saturating_sub(pad), (x1 + pad).min(w - 1));
+    let cy1 = (y1 + pad).min(h - 1);
+    let (cw, ch) = (cx1 - cx0 + 1, cy1 + 1);
+    let mut out = Vec::with_capacity(cw * ch * 4);
+    for y in 0..ch {
+        for x in cx0..=cx1 {
+            let p = img.pixels[y * w + x];
+            let (fx, fy) = ((x - cx0) as f32 / cw as f32, y as f32 / ch as f32);
+            let t = (fx * 0.7 + fy * 0.3).clamp(0.0, 1.0);
+            let bg = [52.0 + 70.0 * t, 58.0 + 18.0 * t, 98.0 + 58.0 * t];
+            let a = p.a() as f32 / 255.0;
+            let c = [p.r() as f32, p.g() as f32, p.b() as f32];
+            for k in 0..3 {
+                out.push((c[k] + bg[k] * (1.0 - a)).min(255.0) as u8);
+            }
+            out.push(255);
+        }
+    }
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), cw as u32, ch as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(&out).map_err(|e| e.to_string())
+}
+
 pub fn save_png(img: &eframe::egui::ColorImage, path: &std::path::Path) -> Result<(), String> {
     let [w, h] = img.size;
     let mut out = Vec::with_capacity(w * h * 4);
