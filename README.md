@@ -50,6 +50,23 @@ Rust kuruluysa: `cargo install --git https://github.com/hollmmes/ai-kullanim-tak
 <img src="docs/images/settings-tr.png" width="300" alt="Hesaplar"> &nbsp; <img src="docs/images/appearance-tr.png" width="300" alt="Görünüm">
 </div>
 
+## Yol haritası — "Ada"
+Bu proje bir AI kullanım widget'ı olarak başladı; sıradaki hedef onu ekranın üst ortasında yüzen,
+macOS'teki Dynamic Island'a benzeyen bir **ada**ya dönüştürmek.
+
+| Aşama | İçerik | Durum |
+|---|---|---|
+| 0 | AI kullanım widget'ı: çoklu hesap, tepsi, 6 dil, otomatik güncelleme, kendini kurma | ✅ v0.7.1 |
+| 1 | **Ada iskeleti:** üstte kapsül, üzerine gelince/tıklayınca yaylı animasyonla açılır, otomatik gizlenme, kısayol tuşu, çoklu monitör | ⏳ sırada |
+| 2 | **Modüller:** AI kullanımı · 🎵 **Müzik çalar** (şarkı, sanatçı, kapak, oynat/duraklat/ileri/geri) · 📅 **Saat, tarih, takvim** · 📝 **Hızlı not** · ⏱️ **Zamanlayıcı ve kronometre** | planlandı |
+| 3 | **Sistem:** CPU/RAM/ağ grafikleri, pil, ada içi bildirimler (limit doldu, zamanlayıcı bitti, not hatırlatıcısı), indirmeler, mikrofon/kamera göstergesi | planlandı |
+| 4 | **Kişiselleştirme:** modülleri aç/kapat ve sırala, temalar, eklenti yapısı | fikir |
+
+Fikir kaynağı [notchX](https://github.com/rahozosman/notchX); o projenin lisansı olmadığı için kodu kullanılmıyor,
+her şey Rust ile sıfırdan yazılıyor. Teknik plan: [docs/GELISTIRME.md](docs/GELISTIRME.md#9-ada-v10--tasarım-notları).
+
+**Belgeler:** [Değişiklik günlüğü](CHANGELOG.md) · [Geliştirme notları](docs/GELISTIRME.md)
+
 ## Gizlilik
 - Girişler **sadece senin bilgisayarında** saklanır (`%APPDATA%\AiUsageWidget`).
 - Uygulama yalnızca Anthropic'e, OpenAI'a ve güncelleme için GitHub'a bağlanır. Reklam, analiz, telemetri yok.

@@ -50,6 +50,23 @@ With Rust installed: `cargo install --git https://github.com/hollmmes/ai-kullani
 <img src="docs/images/settings-en.png" width="300" alt="Accounts"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="Appearance">
 </div>
 
+## Roadmap — the "Island"
+This project started as an AI usage widget. Next, it becomes a floating **island** at the top-center of the screen,
+in the spirit of macOS's Dynamic Island.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 0 | AI usage widget: multiple accounts, tray, 6 languages, auto-update, self-install | ✅ v0.7.1 |
+| 1 | **Island shell:** pill at the top that springs open on hover/click, auto-hide, hotkey, multi-monitor | ⏳ next |
+| 2 | **Modules:** AI usage · 🎵 **Music player** (title, artist, cover, play/pause/next/prev) · 📅 **Clock, date, calendar** · 📝 **Quick notes** · ⏱️ **Timers & stopwatch** | planned |
+| 3 | **System:** CPU/RAM/network graphs, battery, in-island notifications (limit reached, timer done, note reminder), downloads, mic/camera indicator | planned |
+| 4 | **Personalization:** enable/reorder modules, themes, plugin structure | idea |
+
+Inspired by [notchX](https://github.com/rahozosman/notchX); it has no license, so none of its code is used —
+everything is written from scratch in Rust. Technical plan (Turkish): [docs/GELISTIRME.md](docs/GELISTIRME.md).
+
+**Docs:** [Changelog](CHANGELOG.md) (Turkish) · [Development notes](docs/GELISTIRME.md) (Turkish)
+
 ## Privacy
 - Sign-ins are stored **only on your computer** (`%APPDATA%\AiUsageWidget`).
 - The app only talks to Anthropic, OpenAI and GitHub (for updates). No ads, analytics or telemetry.

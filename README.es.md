@@ -49,6 +49,22 @@ Con Rust instalado: `cargo install --git https://github.com/hollmmes/ai-kullanim
 <img src="docs/images/settings-en.png" width="300" alt="Cuentas"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="Apariencia">
 </div>
 
+## Hoja de ruta — la «Isla»
+El proyecto empezó como un widget de uso de IA. El siguiente paso: una **isla** flotante en la parte superior
+central de la pantalla, al estilo de la Dynamic Island de macOS.
+
+| Etapa | Contenido | Estado |
+|---|---|---|
+| 0 | Widget de uso de IA: varias cuentas, bandeja, 6 idiomas, actualización automática, autoinstalación | ✅ v0.7.1 |
+| 1 | **Base de la isla:** cápsula arriba que se abre con animación elástica al pasar el ratón o hacer clic, autoocultar, atajo de teclado, varios monitores | ⏳ siguiente |
+| 2 | **Módulos:** uso de IA · 🎵 **Reproductor de música** (título, artista, portada, controles) · 📅 **Reloj, fecha, calendario** · 📝 **Notas rápidas** · ⏱️ **Temporizadores y cronómetro** | planeado |
+| 3 | **Sistema:** gráficas de CPU/RAM/red, batería, notificaciones en la isla, descargas, indicador de micrófono/cámara | planeado |
+| 4 | **Personalización:** activar y ordenar módulos, temas, plugins | idea |
+
+Inspirado en [notchX](https://github.com/rahozosman/notchX); no tiene licencia, así que no se usa su código: todo se escribe desde cero en Rust.
+
+**Documentación:** [Registro de cambios](CHANGELOG.md) (en turco) · [Notas de desarrollo](docs/GELISTIRME.md) (en turco)
+
 ## Privacidad
 - Los inicios de sesión se guardan **solo en tu equipo** (`%APPDATA%\AiUsageWidget`).
 - La app solo se conecta a Anthropic, OpenAI y GitHub (actualizaciones). Sin anuncios, analítica ni telemetría.

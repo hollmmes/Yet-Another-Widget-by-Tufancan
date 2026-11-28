@@ -49,6 +49,22 @@ Mit installiertem Rust: `cargo install --git https://github.com/hollmmes/ai-kull
 <img src="docs/images/settings-en.png" width="300" alt="Konten"> &nbsp; <img src="docs/images/appearance-en.png" width="300" alt="Darstellung">
 </div>
 
+## Roadmap – die „Insel“
+Das Projekt begann als KI-Nutzungs-Widget. Als Nächstes wird daraus eine schwebende **Insel** oben in der
+Bildschirmmitte, im Stil der Dynamic Island von macOS.
+
+| Phase | Inhalt | Status |
+|---|---|---|
+| 0 | KI-Nutzungs-Widget: mehrere Konten, Infobereich, 6 Sprachen, Auto-Update, Selbstinstallation | ✅ v0.7.1 |
+| 1 | **Insel-Grundgerüst:** Kapsel oben, öffnet sich federnd bei Hover/Klick, Auto-Ausblenden, Tastenkürzel, mehrere Monitore | ⏳ als Nächstes |
+| 2 | **Module:** KI-Nutzung · 🎵 **Musikplayer** (Titel, Interpret, Cover, Steuerung) · 📅 **Uhr, Datum, Kalender** · 📝 **Schnellnotizen** · ⏱️ **Timer & Stoppuhr** | geplant |
+| 3 | **System:** CPU/RAM/Netzwerk-Graphen, Akku, Benachrichtigungen in der Insel, Downloads, Mikrofon/Kamera-Anzeige | geplant |
+| 4 | **Personalisierung:** Module ein/aus und sortieren, Themes, Plugins | Idee |
+
+Inspiriert von [notchX](https://github.com/rahozosman/notchX); es hat keine Lizenz, daher wird kein Code davon verwendet – alles wird von Grund auf in Rust geschrieben.
+
+**Doku:** [Änderungsprotokoll](CHANGELOG.md) (Türkisch) · [Entwicklungsnotizen](docs/GELISTIRME.md) (Türkisch)
+
 ## Datenschutz
 - Anmeldungen werden **nur auf deinem Computer** gespeichert (`%APPDATA%\AiUsageWidget`).
 - Die App verbindet sich nur mit Anthropic, OpenAI und GitHub (Updates). Keine Werbung, Analyse oder Telemetrie.
