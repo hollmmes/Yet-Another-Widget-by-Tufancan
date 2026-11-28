@@ -3,6 +3,10 @@
 Bu dosya projenin "hafızası": ne yaptık, neyi neden öyle yaptık, hangi araçları kullandık, nerede tökezledik.
 Sürüm sürüm değişiklikler için [CHANGELOG.md](../CHANGELOG.md), hedefler için README'deki **Yol haritası**.
 
+> **Vizyon:** Apple kalitesini Windows'a getirmek. Her özellik sade, akıcı ve "kendiliğinden çalışan" hissi
+> vermeli: pürüzsüz animasyonlar, temiz tipografi, sıfır kurulum zahmeti, kullanıcıyı asla şaşırtmayan davranış.
+> Bir özellik bu çıtayı geçemiyorsa eklenmez.
+
 - Repo: https://github.com/hollmmes/ai-kullanim-takip (MIT)
 - Platform: Windows 10/11 (x64)
 - Durum (v0.7.1): AI kullanım widget'ı tamam. Sıradaki büyük adım: **Ada** (aşağıda).
