@@ -20,7 +20,15 @@ pub struct AccState {
     pub error: Option<String>,
     pub updated: Option<DateTime<Local>>,
     pub loading: bool,
+    /// Don't ask the service again before this (rate-limit backoff / Claude's minimum interval).
+    pub next_try: Option<Instant>,
+    /// Rate-limit errors in a row.
+    pub fails: u32,
 }
+
+/// Claude's usage endpoint answers 429 when polled often; never ask more than this.
+const CLAUDE_MIN_SECS: u64 = 300;
+const BACKOFF_MAX_SECS: u64 = 3600;
 
 type States = Arc<Mutex<HashMap<String, AccState>>>;
 
@@ -128,6 +136,20 @@ fn fmt_reset(t: Option<DateTime<Utc>>) -> String {
     if secs <= 0 {
         return tr("reset_done").into();
     }
+    fmt_secs(secs)
+}
+
+/// Narrow variant for the table: "3g 4sa" / "13sa" / "12dk".
+fn fmt_short(secs: i64) -> String {
+    if secs >= 86400 || secs < 3600 {
+        fmt_secs(secs)
+    } else {
+        format!("{}{}", secs / 3600, tr("u_h"))
+    }
+}
+
+/// "3g 4sa" / "2sa 38dk" / "12dk".
+fn fmt_secs(secs: i64) -> String {
     let (d, h, m) = (secs / 86400, (secs % 86400) / 3600, (secs % 3600) / 60);
     let (ud, uh, um) = (tr("u_d"), tr("u_h"), tr("u_m"));
     if d > 0 {
@@ -137,6 +159,48 @@ fn fmt_reset(t: Option<DateTime<Utc>>) -> String {
     } else {
         format!("{}{um}", m.max(1))
     }
+}
+
+/// Local reset time, e.g. "Cum 03.12 13:42".
+fn fmt_when(t: DateTime<Utc>) -> String {
+    use chrono::Datelike;
+    let l = t.with_timezone(&Local);
+    let wd = tr("weekdays").split(',').nth(l.weekday().num_days_from_monday() as usize).unwrap_or_default().to_string();
+    format!("{wd} {}", l.format("%d.%m %H:%M"))
+}
+
+/// Weekly allowance still left within a day of the reset → it would go unused.
+fn wasting(w: &providers::Window) -> bool {
+    let left = 100.0 - effective_used(w);
+    w.resets_at.is_some_and(|t| {
+        let s = (t - Utc::now()).num_seconds();
+        s > 0 && s < 86400
+    }) && left >= 15.0
+}
+
+/// Hover text for a weekly window: reset time + "use it" hint.
+fn weekly_tip(w: &providers::Window) -> String {
+    let wu = effective_used(w);
+    let mut s = format!("{} · {}", tf("left_pct", format!("{:.0}", 100.0 - wu)), tf("used_pct", format!("{wu:.0}")));
+    if let Some(t) = w.resets_at.filter(|t| *t > Utc::now()) {
+        s += &format!("\n{}", tf("resets_on", format!("{} ({})", fmt_when(t), fmt_reset(Some(t)))));
+    }
+    if wasting(w) {
+        s += &format!("\n{}", tf("use_it", format!("{:.0}", 100.0 - wu)));
+    }
+    s
+}
+
+/// "⚠ … · last data 12 min ago · retrying in 8 min".
+fn stale_tip(st: &AccState) -> String {
+    let mut s = providers::err_text(st.error.as_deref().unwrap_or_default()).to_string();
+    if let Some(u) = st.updated {
+        s += &format!("\n{}", tf("stale", fmt_secs((Local::now() - u).num_seconds().max(60))));
+    }
+    if let Some(t) = st.next_try.filter(|t| *t > Instant::now()) {
+        s += &format!("\n{}", tf("retry_in", fmt_secs((t - Instant::now()).as_secs() as i64)));
+    }
+    s
 }
 
 fn effective_used(w: &providers::Window) -> f64 {
@@ -718,7 +782,7 @@ impl WidgetApp {
                 }
                 if st.error.is_some() && usage.is_some() {
                     ui.label(RichText::new("⚠").size(12.0).color(Color32::from_rgb(250, 190, 100)))
-                        .on_hover_text(providers::err_text(st.error.as_deref().unwrap_or_default()));
+                        .on_hover_text(stale_tip(st));
                 }
             });
         });
@@ -750,7 +814,8 @@ impl WidgetApp {
                 ui.horizontal(|ui| {
                     let r = fmt_reset(wk.resets_at);
                     let label = if r.is_empty() { wk.label() } else { format!("{} · ↻ {r}", wk.label()) };
-                    ui.label(RichText::new(label).size(11.5).color(DIM));
+                    ui.label(RichText::new(label).size(11.5).color(if wasting(wk) { ACCENT } else { DIM }))
+                        .on_hover_text(weekly_tip(wk));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(tf("left_pct", format!("{left:.0}")))
@@ -758,7 +823,7 @@ impl WidgetApp {
                                 .strong()
                                 .color(if wu >= alert - 20.0 { pct_color(wu, alert) } else { NAME }),
                         )
-                        .on_hover_text(tf("used_pct", format!("{wu:.0}")));
+                        .on_hover_text(weekly_tip(wk));
                     });
                 });
             }
@@ -810,7 +875,8 @@ impl WidgetApp {
                 ui.label(RichText::new(group).size(10.0).strong().color(provider_color(p).gamma_multiply(0.85)));
                 if first {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        cell(ui, COL_WEEK, true, RichText::new(tr("col_week")).size(9.5).color(DIM))
+                        let ww = COL_WEEK + COL_WRESET + ui.spacing().item_spacing.x;
+                        cell(ui, ww, false, RichText::new(tr("col_week")).size(9.5).color(DIM))
                             .on_hover_text(tr("col_week_tip"));
                         let w = COL_PCT + COL_RESET + ui.spacing().item_spacing.x;
                         cell(ui, w, false, RichText::new(tr("col_session")).size(9.5).color(DIM))
@@ -865,9 +931,16 @@ impl WidgetApp {
                     self.login_pill(ui, acc.provider, Some(acc.id.clone()));
                     return;
                 }
-                // HAFTA: weekly left
+                // HAFTA: weekly left + time until it resets
                 match weekly {
                     Some(wk) => {
+                        let waste = wasting(wk);
+                        let r = match wk.resets_at {
+                            Some(t) if t > Utc::now() => fmt_short((t - Utc::now()).num_seconds()),
+                            _ => "—".into(),
+                        };
+                        cell(ui, COL_WRESET, true, RichText::new(r).size(10.5).color(if waste { ACCENT } else { DIM }))
+                            .on_hover_text(weekly_tip(wk));
                         let left = (100.0 - effective_used(wk)).max(0.0);
                         let c = if left < 10.0 {
                             Color32::from_rgb(255, 110, 100)
@@ -878,9 +951,12 @@ impl WidgetApp {
                         } else {
                             NAME
                         };
-                        cell(ui, COL_WEEK, true, RichText::new(tf("left_pct_short", format!("{left:.0}"))).size(12.0).color(c));
+                        let c = if waste { ACCENT } else { c };
+                        cell(ui, COL_WEEK, true, RichText::new(tf("left_pct_short", format!("{left:.0}"))).size(12.0).color(c))
+                            .on_hover_text(weekly_tip(wk));
                     }
                     None => {
+                        cell(ui, COL_WRESET, true, RichText::new("").size(10.5));
                         cell(ui, COL_WEEK, true, RichText::new("—").size(12.0).color(DIM));
                     }
                 }
@@ -906,7 +982,8 @@ impl WidgetApp {
                     }
                 }
                 if st.error.is_some() && st.usage.is_some() {
-                    ui.label(RichText::new("⚠").size(11.0).color(Color32::from_rgb(250, 190, 100)));
+                    ui.label(RichText::new("⚠").size(11.0).color(Color32::from_rgb(250, 190, 100)))
+                        .on_hover_text(stale_tip(st));
                 }
                 if let Some(other) = dup_of {
                     ui.label(RichText::new("⧉").size(12.0).color(Color32::from_rgb(250, 190, 100)))
@@ -926,7 +1003,7 @@ impl WidgetApp {
             for w in &u.windows {
                 let wu = effective_used(w);
                 if is_weekly(w) {
-                    tip += &format!("\n{}: {} ({})  ↻ {}", w.label(), tf("left_pct", format!("{:.0}", 100.0 - wu)), tf("used_pct", format!("{wu:.0}")), fmt_reset(w.resets_at));
+                    tip += &format!("\n{}: {}", w.label(), weekly_tip(w).replace('\n', "\n    "));
                 } else {
                     tip += &format!("\n{}: {wu:.0}%  ↻ {}", w.label(), fmt_reset(w.resets_at));
                 }
@@ -935,8 +1012,8 @@ impl WidgetApp {
                 tip += &format!("\n\n{}", tf("updated_at", t.format("%H:%M")));
             }
         }
-        if let Some(e) = &st.error {
-            tip += &format!("\n⚠ {}", providers::err_text(e));
+        if st.error.is_some() {
+            tip += &format!("\n⚠ {}", stale_tip(st).replace('\n', "\n    "));
         }
         if let Some(other) = dup_of {
             tip += &format!("\n⧉ {}", tf("dup_of", other));
@@ -1304,6 +1381,8 @@ const COL_NAME: f32 = 106.0;
 const COL_PCT: f32 = 36.0;
 const COL_RESET: f32 = 54.0;
 const COL_WEEK: f32 = 36.0;
+const COL_WRESET: f32 = 40.0;
+pub const TABLE_MIN_W: f32 = 380.0;
 
 /// Fixed-width table cell.
 fn cell(ui: &mut egui::Ui, w: f32, right: bool, t: RichText) -> egui::Response {
@@ -1470,6 +1549,8 @@ fn duplicates(accounts: &[Account]) -> HashMap<String, String> {
 }
 
 fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli: Arc<Mutex<CliIds>>, rx: Receiver<()>) {
+    // The first pass and manual refreshes ignore the backoff.
+    let mut force = true;
     std::thread::spawn(move || loop {
         *cli.lock().unwrap() = CliIds {
             codex: providers::codex::cli_identity(),
@@ -1482,6 +1563,9 @@ fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli
         let handles: Vec<_> = accounts
             .into_iter()
             .filter(|a| a.enabled)
+            .filter(|a| {
+                force || states.lock().unwrap().get(&a.id).and_then(|s| s.next_try).is_none_or(|t| Instant::now() >= t)
+            })
             .map(|acc| {
                 states.lock().unwrap().entry(acc.id.clone()).or_default().loading = true;
                 let (states, ctx) = (states.clone(), ctx.clone());
@@ -1492,6 +1576,16 @@ fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli
                     let mut st = states.lock().unwrap();
                     let s = st.entry(acc.id.clone()).or_default();
                     s.loading = false;
+                    let min = if acc.provider == Provider::Claude { CLAUDE_MIN_SECS } else { 0 };
+                    s.next_try = (min > 0).then(|| Instant::now() + Duration::from_secs(min));
+                    if let Some(after) = res.as_ref().err().and_then(|e| providers::rate_after(e)) {
+                        // 5, 10, 20, 40, 60 min… or longer if the server asks for it.
+                        s.fails += 1;
+                        let back = (CLAUDE_MIN_SECS << (s.fails - 1).min(4)).min(BACKOFF_MAX_SECS);
+                        s.next_try = Some(Instant::now() + Duration::from_secs(back.max(after)));
+                    } else if res.is_ok() {
+                        s.fails = 0;
+                    }
                     match res {
                         Ok(u) => {
                             s.usage = Some(u);
@@ -1517,9 +1611,11 @@ fn spawn_worker(ctx: egui::Context, cfg: Arc<Mutex<Config>>, states: States, cli
             let _ = h.join();
         }
         match rx.recv_timeout(Duration::from_secs(secs)) {
-            Ok(()) | Err(RecvTimeoutError::Timeout) => while rx.try_recv().is_ok() {},
+            Ok(()) => force = true,
+            Err(RecvTimeoutError::Timeout) => force = false,
             Err(RecvTimeoutError::Disconnected) => break,
         }
+        while rx.try_recv().is_ok() {}
     });
 }
 
@@ -1699,7 +1795,7 @@ impl eframe::App for WidgetApp {
         } else if settings.detailed {
             settings.width
         } else {
-            settings.width.max(340.0) // the table needs room for its columns
+            settings.width.max(TABLE_MIN_W) // the table needs room for its columns
         };
         // The acrylic accent provides the tint; only the settings page gets extra darkening.
         let alpha = if editing { 150 } else if self.demo { 120 } else { 0 };

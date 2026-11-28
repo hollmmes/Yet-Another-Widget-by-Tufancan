@@ -53,7 +53,23 @@ pub fn is_auth_err(e: &str) -> bool {
     e.starts_with(AUTH_MARK)
 }
 
+/// Rate-limit errors look like `\u{2}<retry-after secs>\u{2}<message>`.
+pub const RATE_MARK: char = '\u{2}';
+
+pub fn rate_err(after: Option<u64>) -> String {
+    format!("{RATE_MARK}{}{RATE_MARK}{}", after.unwrap_or(0), crate::i18n::t("err_429"))
+}
+
+/// `Some(retry-after secs, 0 = unknown)` when the error is a rate limit.
+pub fn rate_after(e: &str) -> Option<u64> {
+    let rest = e.strip_prefix(RATE_MARK)?;
+    rest.split(RATE_MARK).next()?.parse().ok()
+}
+
 pub fn err_text(e: &str) -> &str {
+    if let Some(rest) = e.strip_prefix(RATE_MARK) {
+        return rest.split_once(RATE_MARK).map(|(_, m)| m).unwrap_or(rest);
+    }
     e.trim_start_matches(AUTH_MARK)
 }
 
@@ -76,7 +92,7 @@ pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         .redirects(0)
-        .user_agent("aiusage-widget/0.1")
+        .user_agent(concat!("ai-kullanim-takip/", env!("CARGO_PKG_VERSION")))
         .build()
 }
 
@@ -95,6 +111,11 @@ pub(crate) fn call(req: ureq::Request, body: Option<&Value>) -> Result<Value, Ht
         Ok(r) => r
             .into_json::<Value>()
             .map_err(|e| HttpErr::Other(format!("{}: {e}", crate::i18n::t("err_bad_resp")))),
+        Err(ureq::Error::Status(429, r)) => {
+            // Keep only the Retry-After value (seconds) for 429s.
+            let after = r.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+            Err(HttpErr::Status(429, after.to_string()))
+        }
         Err(ureq::Error::Status(code, r)) => {
             let txt = r.into_string().unwrap_or_default();
             Err(HttpErr::Status(code, txt.chars().take(200).collect()))
@@ -107,7 +128,7 @@ pub(crate) fn describe(e: HttpErr) -> String {
     use crate::i18n::t;
     match e {
         HttpErr::Status(401, _) | HttpErr::Status(403, _) => auth_err(t("err_auth")),
-        HttpErr::Status(429, _) => t("err_429").into(),
+        HttpErr::Status(429, after) => rate_err(after.parse().ok().filter(|s| *s > 0)),
         HttpErr::Status(c, m) => format!("HTTP {c}: {m}"),
         HttpErr::Other(m) => m,
     }

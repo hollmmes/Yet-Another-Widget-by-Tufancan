@@ -21,7 +21,7 @@ struct Fake {
 const FAKES: [Fake; 5] = [
     Fake { name: "Claude Max", provider: Provider::Claude, plan: "Max", email: "me@example.com", session: 63.0, session_left_min: 82, weekly: 83.0, weekly_left_h: 43 },
     Fake { name: "Claude Pro", provider: Provider::Claude, plan: "Pro", email: "side@example.com", session: 18.0, session_left_min: 201, weekly: 35.0, weekly_left_h: 120 },
-    Fake { name: "Work", provider: Provider::Codex, plan: "TEAM", email: "work@example.com", session: 41.0, session_left_min: 133, weekly: 22.0, weekly_left_h: 98 },
+    Fake { name: "Work", provider: Provider::Codex, plan: "TEAM", email: "work@example.com", session: 41.0, session_left_min: 133, weekly: 22.0, weekly_left_h: 14 },
     Fake { name: "Personal", provider: Provider::Codex, plan: "PLUS", email: "personal@example.com", session: 0.0, session_left_min: 300, weekly: 4.0, weekly_left_h: 150 },
     Fake { name: "Side project", provider: Provider::Codex, plan: "PRO", email: "dev@example.com", session: 92.0, session_left_min: 17, weekly: 61.0, weekly_left_h: 70 },
 ];
@@ -66,7 +66,7 @@ pub fn states() -> HashMap<String, AccState> {
                 usage: Some(Usage { windows, plan: Some(f.plan.into()), email: Some(f.email.into()), identity: None }),
                 error: None,
                 updated: Some(Local::now()),
-                loading: false,
+                ..Default::default()
             };
             (format!("demo{i}"), st)
         })

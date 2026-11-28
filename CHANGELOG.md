@@ -9,6 +9,18 @@ hızlı not, zamanlayıcı ve sistem bilgileri gelecek. Ayrıntılar README'deki
 
 ---
 
+## 0.7.2 — 2026-11-28
+**Claude haftalık verisi takılı kalmasın, haftalık sıfırlanma görünsün.**
+- Claude'un kullanım servisi sık sorulunca 429 (hız sınırı) veriyor. Widget 2 dakikada bir sormaya devam ettiği için
+  hiç taze veri alamıyor, eski haftalık rakamı göstermeye devam ediyordu (Claude'da yenilenmiş hak widget'ta görünmüyordu).
+  Artık Claude en sık 5 dakikada bir soruluyor. 429 gelirse 5 → 10 → 20 → 40 → 60 dakika bekleniyor, sunucunun
+  istediği bekleme süresine de uyuluyor. Elle yenile her zaman hemen soruyor.
+- Veri eskiyse ⚠ işaretinin üstüne gelince son verinin ne zaman alındığı ve ne zaman tekrar deneneceği yazıyor.
+- Tabloda HAFTA sütununun yanına **haftalık sıfırlanmaya kalan süre** eklendi. Üstüne gelince tam gün ve saat görünüyor.
+- Sıfırlanmaya 24 saatten az kalmışsa ve hâlâ %15'ten fazla hak varsa haftalık değer yeşile dönüyor:
+  "sıfırlanmadan kullan, boşa gitmesin".
+- Tablo en az 380 piksel genişliğinde (yeni sütun için).
+
 ## 0.7.1 — 2026-11-28
 **Kaybolan girişleri geri getirme.**
 - Claude masaüstü uygulaması paketli (MSIX) bir uygulama. Onun içinden başlatılan bir kopya, AppData'ya yazdıklarını

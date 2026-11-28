@@ -142,7 +142,7 @@ fn main() -> eframe::Result<()> {
     let mut vp = egui::ViewportBuilder::default()
         .with_title(i18n::t("app_name"))
         .with_icon(icon)
-        .with_inner_size([s.width.max(340.0), 160.0])
+        .with_inner_size([s.width.max(app::TABLE_MIN_W), 160.0])
         .with_decorations(false)
         .with_transparent(true)
         .with_resizable(false)
